@@ -1,6 +1,6 @@
 # Migration Guide: PapaParse to jtcsv
 
-This guide helps you migrate from [PapaParse](https://www.papaparse.com/) to jtcsv. Both libraries handle CSV parsing and generation, but jtcsv offers additional security features, streaming support, and TypeScript-first design.
+This guide helps you migrate from [PapaParse](https://www.papaparse.com/) to jtcsv. The libraries do not have identical defaults. Review headers, duplicate fields, callbacks, typing and error recovery rather than performing a mechanical rename.
 
 ## Table of Contents
 
@@ -18,17 +18,18 @@ This guide helps you migrate from [PapaParse](https://www.papaparse.com/) to jtc
 
 ## Why Migrate?
 
-| Feature | PapaParse | jtcsv |
+| Contract | PapaParse | jtcsv (prepared 6.0) |
 |---------|-----------|-------|
-| CSV Injection Protection | Manual | Built-in (default) |
-| TypeScript Support | @types package | Native |
-| Streaming | Basic | Full Node.js streams |
-| NDJSON Support | No | Yes |
-| TSV Support | Via delimiter | Native API |
-| RFC 4180 Compliance | Partial | Full |
-| Security Validation | No | Path traversal, Schema validation |
-| Bundle Size | ~47KB | ~55KB |
-| Zero Dependencies (core) | No | Yes |
+| Export formula protection | Opt-in `escapeFormulae` | Enabled on CSV writers by default |
+| TypeScript declarations | Separate @types | Shipped source/declarations |
+| Node streaming | Its own parser flow | Node Transform/file helpers |
+| Checked import report | Parse errors/callbacks; app validation separate | `inspectCsv`/`inspectCsvStream` bounded preview + diagnostics |
+| NDJSON / TSV | Separate handling | Dedicated entries |
+| Browser worker flow | First-class step/complete worker contract | Worker pool + deployed worker asset; different callbacks |
+| Bundle size or speed | Not a universal winner | Measure equivalent workloads and gzip costs |
+
+The codemod rewrites only a conservative static subset. Calls with unsupported
+options, callbacks or dynamic options remain unchanged with a TODO.
 
 ## Installation
 

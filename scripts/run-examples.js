@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /* eslint-disable no-console */
 // scripts/run-examples.js
-// Runs the DOCS M4 smoke set of 15 examples via `npx tsx <path>`.
+// Runs the DOCS M4 smoke set and executable docs embeds (Node JS / tsx TS).
 // Each example must exit 0 AND have 'ok' as its last non-empty stdout line.
 
 'use strict';
@@ -27,6 +27,12 @@ const EXAMPLES = [
   'examples/ci-smoke/09-csv-injection-guard.ts',
   'examples/ci-smoke/10-schema-validation.ts',
   'examples/ci-smoke/11-fast-path-engine.ts',
+  'examples/ci-smoke/12-import-report.ts',
+  'examples/ci-smoke/13-import-stream.ts',
+  'docs/embeds/basic.js',
+  'docs/embeds/streaming.js',
+  'docs/embeds/plugins.js',
+  'docs/embeds/workers.js',
 ];
 
 const TIMEOUT_MS = 60_000;
@@ -45,13 +51,14 @@ const results = [];
 
 for (const rel of EXAMPLES) {
   const abs = path.join(REPO_ROOT, rel);
+  const isJavaScript = path.extname(rel) === '.js';
   const start = Date.now();
-  const r = spawnSync(npxBin, ['tsx', abs], {
+  const r = spawnSync(isJavaScript ? process.execPath : npxBin, isJavaScript ? [abs] : ['tsx', abs], {
     cwd: REPO_ROOT,
     encoding: 'utf8',
     timeout: TIMEOUT_MS,
     // Windows: npx is a .cmd shim, must be invoked via shell.
-    shell: process.platform === 'win32',
+    shell: !isJavaScript && process.platform === 'win32',
     env: process.env,
   });
   const dur = Date.now() - start;

@@ -1,5 +1,5 @@
 # Recipe 04: Convert between CSV, TSV, and NDJSON
-Current version: 3.1.0
+Prepared for jtcsv 6.0 (check npm before installing)
 
 ## Goal
 Convert between CSV and TSV, and output NDJSON for streaming pipelines.

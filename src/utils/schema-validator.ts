@@ -7,6 +7,8 @@
 import * as fs from 'fs';
 import * as fsPromises from 'fs/promises';
 import * as path from 'path';
+import { createContext, Script } from 'node:vm';
+import { isEmail } from './validators';
 import {
   ValidationError,
   SecurityError,
@@ -15,7 +17,7 @@ import {
 
 export interface SchemaRule {
   type?: string | string[];
-  required?: boolean;
+  required?: boolean | string[];
   min?: number;
   max?: number;
   pattern?: string | RegExp;
@@ -81,6 +83,76 @@ export interface Validator {
   validate(data: any[], options?: { stopOnFirstError?: boolean; transform?: boolean }): ValidationResult;
   schema?(schema: any): void;
   field?(field: string, rule: any): void;
+}
+
+const MAX_SCHEMA_PATTERN_LENGTH = 4096;
+const SCHEMA_PATTERN_TIMEOUT_MS = 25;
+const SCHEMA_PATTERN_SCRIPT = new Script(`
+  if (pattern === null) {
+    pattern = new RegExp(source, flags);
+  }
+  pattern.lastIndex = 0;
+  pattern.test(value);
+`);
+
+/**
+ * Interrupt built-in regex work, not a security sandbox for arbitrary JavaScript.
+ * Only primitive strings are bound; no user code, callbacks, async work or
+ * microtasks run in the private, reused context. The script is always constant.
+ */
+function createPatternValidator(pattern: unknown, field: string): {
+  test(value: string): boolean;
+  description: string;
+} | undefined {
+  if (pattern === undefined) {
+    return undefined;
+  }
+  if (typeof pattern !== 'string' && !(pattern instanceof RegExp)) {
+    throw new ConfigurationError(`Invalid schema pattern for field "${field}"`, { context: { field, path: field } });
+  }
+  const source = typeof pattern === 'string' ? pattern : pattern.source;
+  const flags = typeof pattern === 'string' ? '' : pattern.flags;
+  if (typeof source !== 'string' || typeof flags !== 'string') {
+    throw new ConfigurationError(`Invalid schema pattern for field "${field}"`, { context: { field, path: field } });
+  }
+  const contextDetails = {
+    field, path: field, patternLength: source.length,
+    maxPatternLength: MAX_SCHEMA_PATTERN_LENGTH, timeoutMs: SCHEMA_PATTERN_TIMEOUT_MS
+  };
+  if (source.length > MAX_SCHEMA_PATTERN_LENGTH) {
+    throw new ConfigurationError(`Schema pattern for field "${field}" exceeds ${MAX_SCHEMA_PATTERN_LENGTH} code units`, {
+      context: { ...contextDetails, reason: 'SCHEMA_PATTERN_TOO_LONG' }
+    });
+  }
+
+  const values = { source, flags, value: '', pattern: null };
+  const context = createContext(values, { codeGeneration: { strings: false, wasm: false } });
+  const run = (): boolean => {
+    try {
+      return SCHEMA_PATTERN_SCRIPT.runInContext(context, { timeout: SCHEMA_PATTERN_TIMEOUT_MS }) as boolean;
+    } catch (error: any) {
+      if (error?.code === 'ERR_SCRIPT_EXECUTION_TIMEOUT') {
+        throw new ConfigurationError(`Schema pattern for field "${field}" exceeded ${SCHEMA_PATTERN_TIMEOUT_MS}ms execution limit`, {
+          context: { ...contextDetails, reason: 'SCHEMA_PATTERN_TIMEOUT' }
+        });
+      }
+      throw new ConfigurationError(`Invalid schema pattern for field "${field}"`, { context: contextDetails });
+    }
+  };
+
+  // Compile eagerly, including for empty datasets, within the same time limit.
+  run();
+  return {
+    description: `/${source}/${flags}`,
+    test(value: string): boolean {
+      values.value = value;
+      try {
+        return run();
+      } finally {
+        values.value = '';
+      }
+    }
+  };
 }
 
 /**
@@ -155,6 +227,9 @@ export function loadSchema(schemaPathOrJson: string): Schema {
  * Creates a simple validator for fallback when @jtcsv/validator is not available
  */
 function createSimpleValidator(schema: Schema): Validator {
+  const rules = Object.entries(schema).map(([field, rule]) => ({
+    field, rule, pattern: createPatternValidator(rule.pattern, field)
+  }));
   return {
     validate(data: any[], options: { stopOnFirstError?: boolean; transform?: boolean } = {}): ValidationResult {
       const errors: ValidationErrorItem[] = [];
@@ -182,7 +257,7 @@ function createSimpleValidator(schema: Schema): Validator {
       for (let i = 0; i < data.length; i++) {
         const row = data[i];
         
-        for (const [field, rule] of Object.entries(schema)) {
+        for (const { field, rule, pattern } of rules) {
           const value = row[field];
           
           // Check required
@@ -273,8 +348,7 @@ function createSimpleValidator(schema: Schema): Validator {
           }
           
           // Check pattern
-          if (rule.pattern && typeof value === 'string') {
-            const pattern = rule.pattern instanceof RegExp ? rule.pattern : new RegExp(rule.pattern);
+          if (pattern && typeof value === 'string') {
             if (!pattern.test(value)) {
               errors.push({
                 row: i + 1,
@@ -282,7 +356,7 @@ function createSimpleValidator(schema: Schema): Validator {
                 field,
                 message: `Field "${field}" must match pattern`,
                 value,
-                pattern: pattern.toString()
+                pattern: pattern.description
               });
             }
           }
@@ -319,7 +393,7 @@ function createSimpleValidator(schema: Schema): Validator {
 /**
  * Checks if value matches type
  */
-function checkType(value: any, type: string): boolean {
+export function checkType(value: any, type: string): boolean {
   switch (type) {
     case 'string':
       return typeof value === 'string';
@@ -361,56 +435,18 @@ export function createValidationHook(schema: string | Schema): (row: any, index:
     throw new ValidationError('Schema must be an object or a path to a JSON file');
   }
 
-  // Try to use @jtcsv/validator if available
-  let validator: Validator;
-  try {
-    const JtcsvValidator = require('../../packages/jtcsv-validator/src/index');
-    validator = new JtcsvValidator();
-    
-    // Convert simple schema format to validator format
-    if ((schemaObj as any).fields) {
-      // Assume it's already in validator format
-      validator.schema!((schemaObj as any).fields);
-    } else {
-      // Convert simple field definitions
-      Object.entries(schemaObj).forEach(([field, rule]) => {
-        if (typeof rule === 'object') {
-          validator.field!(field, rule);
-        }
-      });
-    }
-  } catch (error) {
-    // Fallback to simple validation if validator is not available
-    console.warn('@jtcsv/validator not available, using simple validation');
-    validator = createSimpleValidator(schemaObj);
-  }
+  const validators = createSchemaValidators(schemaObj);
   
   // Return a hook function compatible with hooks.perRow
   return function (row: any, index: number, context: any): any {
     try {
-      const result = validator.validate([row], { 
-        stopOnFirstError: true,
-        transform: false 
-      });
-      
-      if (!result.valid && result.errors.length > 0) {
-        const error = result.errors[0];
-        throw new ValidationError(
-          `Row ${index + 1}: ${error.message} (field: ${error.field})`
-        );
-      }
-      
+      validateSchemaRow(row, validators, index + 1, '');
       return row;
     } catch (error: any) {
       if (error instanceof ValidationError) {
-        throw error;
+        throw new ValidationError(`Row ${index + 1}: ${error.message}`, { context: error.context });
       }
-      // Log error but don't crash - return original row
-      console.error(`Validation error at row ${index}: ${error.message}`);
-      if (process.env['NODE_ENV'] === 'development') {
-        console.error(error.stack);
-      }
-      return row;
+      throw error;
     }
   };
 }
@@ -443,8 +479,7 @@ export function applySchemaValidation(data: any[], schema: string | Schema): App
           data: data[i]
         });
       } else {
-        // Skip rows with non-validation errors
-        validatedData.push(data[i]);
+        throw error;
       }
     }
   }
@@ -485,20 +520,89 @@ export function createValidationHooks(schema: Schema): any {
  * @returns Validators object
  */
 export function createSchemaValidators(schema: Schema): Record<string, any> {
+  return compileSchemaValidators(schema, '');
+}
+
+function compileSchemaValidators(schema: Schema, pathPrefix: string): Record<string, any> {
   const validators: Record<string, any> = {};
 
-  // Handle both JSON Schema format and simple format
-  const properties = schema.properties || schema;
-  const requiredFields = schema.required || [];
-
-  if (!properties || typeof properties !== 'object') {
-    return validators;
+  if (!schema || typeof schema !== 'object' || Array.isArray(schema)) {
+    throw new ConfigurationError('schema must be an object');
   }
 
-  for (const [key, definition] of Object.entries(properties)) {
+  // Handle both JSON Schema format and simple format
+  const jsonSchema = Object.prototype.hasOwnProperty.call(schema, 'properties') || Array.isArray(schema.required);
+  const properties = jsonSchema ? (schema.properties === undefined ? {} : schema.properties) : schema;
+  const requiredFields = jsonSchema ? (schema.required ?? []) : [];
+
+  if (!properties || typeof properties !== 'object' || Array.isArray(properties)) {
+    throw new ConfigurationError('schema.properties must be an object');
+  }
+  if (!Array.isArray(requiredFields) || requiredFields.some(field => typeof field !== 'string')) {
+    throw new ConfigurationError('schema.required must be an array of field names');
+  }
+  if (jsonSchema) {
+    for (const key of Object.keys(schema)) {
+      if (!['properties', 'required', 'type', 'title', 'description', '$schema'].includes(key)) {
+        throw new ConfigurationError(`Unsupported schema keyword "${key}"`);
+      }
+    }
+    if (schema.type !== undefined && schema.type !== 'object') {
+      throw new ConfigurationError('Row schema type must be "object"');
+    }
+  }
+
+  const definitions = new Map<string, SchemaRule>(Object.entries(properties));
+  for (const field of requiredFields) {
+    if (!definitions.has(field)) {
+      definitions.set(field, {});
+    }
+  }
+
+  for (const [key, definition] of definitions) {
+    if (!definition || typeof definition !== 'object' || Array.isArray(definition)) {
+      throw new ConfigurationError(`Schema rule for field "${key}" must be an object`);
+    }
+    const supportedRules = ['type', 'required', 'min', 'max', 'pattern', 'enum', 'minLength', 'maxLength',
+      'minimum', 'maximum', 'exclusiveMinimum', 'exclusiveMaximum', 'multipleOf', 'minItems', 'maxItems',
+      'uniqueItems', 'items', 'properties', 'format'];
+    for (const rule of Object.keys(definition)) {
+      if (!supportedRules.includes(rule)) {
+        throw new ConfigurationError(`Unsupported schema rule "${rule}" for field "${key}"`);
+      }
+    }
+    for (const rule of ['min', 'max', 'minLength', 'maxLength', 'minimum', 'maximum', 'exclusiveMinimum', 'exclusiveMaximum',
+      'multipleOf', 'minItems', 'maxItems'] as const) {
+      if (definition[rule] !== undefined && (typeof definition[rule] !== 'number' || !Number.isFinite(definition[rule]))) {
+        throw new ConfigurationError(`Schema ${rule} for field "${key}" must be a finite number`);
+      }
+    }
+    if (definition.multipleOf !== undefined && definition.multipleOf <= 0) {
+      throw new ConfigurationError(`Schema multipleOf for field "${key}" must be positive`);
+    }
+    if (definition.enum !== undefined && !Array.isArray(definition.enum)) {
+      throw new ConfigurationError(`Schema enum for field "${key}" must be an array`);
+    }
+    if (definition.required !== undefined && typeof definition.required !== 'boolean'
+      && !(definition.type === 'object' && Array.isArray(definition.required))) {
+      throw new ConfigurationError(`Schema required for field "${key}" must be a boolean or nested field-name array`);
+    }
+    const types = definition.type === undefined ? [] : Array.isArray(definition.type) ? definition.type : [definition.type];
+    if (types.some(type => !['string', 'number', 'integer', 'boolean', 'array', 'object', 'null'].includes(type))) {
+      throw new ConfigurationError(`Unsupported schema type for field "${key}"`);
+    }
+    if (definition.format !== undefined && !['date-time', 'email', 'uri'].includes(definition.format)) {
+      throw new ConfigurationError(`Unsupported schema format for field "${key}": ${definition.format}`);
+    }
+    const fieldPath = pathPrefix + key;
+    const pattern = createPatternValidator(definition.pattern, fieldPath);
+    const itemValidator = definition.items ? compileSchemaValidators({ '': definition.items }, `${fieldPath}[]`)[''] : null;
+    const nestedValidators = definition.properties ? compileSchemaValidators({
+      properties: definition.properties, required: Array.isArray(definition.required) ? definition.required : []
+    }, `${fieldPath}.`) : null;
     const validator: any = {
       type: definition.type,
-      required: requiredFields.includes(key)
+      required: definition.required === true || requiredFields.includes(key)
     };
 
     // Add format function for dates and other formats
@@ -536,8 +640,13 @@ export function createSchemaValidators(schema: Schema): Record<string, any> {
 
     // Add validation function
     validator.validate = (value: any) => {
-      if (value === null || value === undefined) {
+      if (value === null || value === undefined || value === '') {
         return !validator.required;
+      }
+
+      if (types.length && !types.some(type => type === 'null' ? value === null : checkType(value, type)
+        || (type === 'string' && definition.format === 'date-time' && value instanceof Date && !isNaN(value.getTime())))) {
+        return false;
       }
 
       // Type validation
@@ -548,7 +657,7 @@ export function createSchemaValidators(schema: Schema): Record<string, any> {
         }
         return false;
       }
-      if (definition.type === 'number' && typeof value !== 'number') {
+      if (definition.type === 'number' && (typeof value !== 'number' || !Number.isFinite(value))) {
         return false;
       }
       if (definition.type === 'integer' && (!Number.isInteger(value) || typeof value !== 'number')) {
@@ -565,17 +674,20 @@ export function createSchemaValidators(schema: Schema): Record<string, any> {
       }
 
       // Additional constraints for strings
-      if (definition.type === 'string') {
-        if (definition.minLength !== undefined && value.length < definition.minLength) {
+      if (typeof value === 'string') {
+        if ((definition.minLength ?? definition.min) !== undefined && value.length < (definition.minLength ?? definition.min)!) {
           return false;
         }
-        if (definition.maxLength !== undefined && value.length > definition.maxLength) {
+        if ((definition.maxLength ?? definition.max) !== undefined && value.length > (definition.maxLength ?? definition.max)!) {
           return false;
         }
-        if (definition.pattern && !new RegExp(definition.pattern).test(value)) {
+        if (pattern && !pattern.test(value)) {
           return false;
         }
-        if (definition.format === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) {
+        if (definition.format === 'email' && (value !== value.trim() || !isEmail(value))) {
+          return false;
+        }
+        if (definition.format === 'date-time' && isNaN(new Date(value).getTime())) {
           return false;
         }
         if (definition.format === 'uri') {
@@ -588,11 +700,14 @@ export function createSchemaValidators(schema: Schema): Record<string, any> {
       }
 
       // Additional constraints for numbers
-      if (definition.type === 'number' || definition.type === 'integer') {
-        if (definition.minimum !== undefined && value < definition.minimum) {
+      if (typeof value === 'number') {
+        if (!Number.isFinite(value)) {
           return false;
         }
-        if (definition.maximum !== undefined && value > definition.maximum) {
+        if ((definition.minimum ?? definition.min) !== undefined && value < (definition.minimum ?? definition.min)!) {
+          return false;
+        }
+        if ((definition.maximum ?? definition.max) !== undefined && value > (definition.maximum ?? definition.max)!) {
           return false;
         }
         if (definition.exclusiveMinimum !== undefined && value <= definition.exclusiveMinimum) {
@@ -607,7 +722,7 @@ export function createSchemaValidators(schema: Schema): Record<string, any> {
       }
 
       // Additional constraints for arrays
-      if (definition.type === 'array') {
+      if (Array.isArray(value)) {
         if (definition.minItems !== undefined && value.length < definition.minItems) {
           return false;
         }
@@ -618,10 +733,9 @@ export function createSchemaValidators(schema: Schema): Record<string, any> {
           return false;
         }
         // Validate array items if schema is provided
-        if (definition.items) {
+        if (itemValidator) {
           for (const item of value) {
-            const itemValidator = createSchemaValidators({ properties: { item: definition.items } });
-            if (itemValidator.item && !itemValidator.item.validate(item)) {
+            if (!itemValidator.validate(item)) {
               return false;
             }
           }
@@ -629,8 +743,7 @@ export function createSchemaValidators(schema: Schema): Record<string, any> {
       }
 
       // Additional constraints for objects
-      if (definition.type === 'object' && definition.properties) {
-        const nestedValidators = createSchemaValidators(definition);
+      if (typeof value === 'object' && !Array.isArray(value) && nestedValidators) {
         for (const [nestedKey, nestedValidator] of Object.entries(nestedValidators)) {
           if (value[nestedKey] !== undefined && !nestedValidator.validate(value[nestedKey])) {
             return false;
@@ -649,10 +762,38 @@ export function createSchemaValidators(schema: Schema): Record<string, any> {
       return true;
     };
 
-    validators[key] = validator;
+    Object.defineProperty(validators, key, { value: validator, enumerable: true, configurable: true, writable: true });
   }
 
   return validators;
+}
+
+/** Validate normalized, renamed fields before any user row transforms. */
+export function validateSchemaRow(
+  row: Record<string, any>,
+  validators: Record<string, any>,
+  lineNumber: number,
+  line: string,
+  headers?: string[]
+): void {
+  if (typeof row !== 'object' || row === null || Array.isArray(row)) {
+    throw new ValidationError(`Row at line ${lineNumber} must be a non-null object`, {
+      context: { value: row, lineNumber, column: null, row: line.substring(0, 100) }
+    });
+  }
+  const fieldHeaders = headers ?? Object.keys(row);
+  for (const [field, validator] of Object.entries(validators)) {
+    const value = Object.prototype.hasOwnProperty.call(row, field) ? row[field] : undefined;
+    if (!validator.validate(value)) {
+      const column = fieldHeaders.indexOf(field) + 1;
+      throw new ValidationError(`Invalid value for field "${field}" at line ${lineNumber}`, {
+        context: { field, value, lineNumber, column: column || null, row: line.substring(0, 100) }
+      });
+    }
+    if (validator.format && value !== undefined && value !== null) {
+      Object.defineProperty(row, field, { value: validator.format(value), enumerable: true, configurable: true, writable: true });
+    }
+  }
 }
 
 /**
@@ -726,7 +867,9 @@ export async function loadSchemaAsync(schemaPathOrJson: string): Promise<Schema>
 }
 
 /**
- * Async version of applySchemaValidation that uses worker threads for parallel validation
+ * Async schema loading with sequential validation for every dataset size.
+ * This fallback preserves synchronous result ordering, formatting and errors;
+ * it does not offload CPU work or depend on an unavailable validation worker.
  * 
  * @param data - Array of data to validate
  * @param schema - Schema object or path to schema file
@@ -741,54 +884,6 @@ export async function applySchemaValidationAsync(
   }
   
   const schemaObj = typeof schema === 'string' ? await loadSchemaAsync(schema) : schema;
-  const validationHook = createValidationHook(schemaObj);
-  
-  // Use worker pool for parallel validation if data is large
-  if (data.length > 1000) {
-    const { createWorkerPool } = require('../workers/worker-pool');
-    const pool = createWorkerPool({
-      workerCount: Math.min(4, require('os').cpus().length),
-      workerScript: require.resolve('./validation-worker.js')
-    });
-    
-    try {
-      const validationPromises = data.map((row, index) => 
-        pool.execute({ row, index, schema: schemaObj, operation: 'validate' })
-      );
-      
-      const results = await Promise.all(validationPromises);
-      const errors: Array<{ row: number; message: string; data: any }> = [];
-      const validatedData: any[] = [];
-      
-      results.forEach((result, index) => {
-        if (result.error) {
-          errors.push({
-            row: index + 1,
-            message: result.error.message,
-            data: data[index]
-          });
-        } else {
-          validatedData.push(result.validatedRow);
-        }
-      });
-      
-      return {
-        valid: errors.length === 0,
-        errors,
-        data: validatedData,
-        summary: {
-          totalRows: data.length,
-          validRows: validatedData.length,
-          errorCount: errors.length,
-          errorRate: data.length > 0 ? (errors.length / data.length) * 100 : 0
-        }
-      };
-    } finally {
-      await pool.terminate();
-    }
-  }
-  
-  // For small datasets, validate synchronously
   return applySchemaValidation(data, schemaObj);
 }
 

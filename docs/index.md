@@ -3,45 +3,87 @@ layout: home
 
 hero:
   name: jtcsv
-  text: JSON ↔ CSV, fast and tree-shakable.
-  tagline: 18 KB gz core. Zero deps. Streaming. Node + Browser.
+  text: CSV and JSON, checked before use.
+  tagline: Bounded import previews, streaming inspection, Node and browser APIs. No mandatory third-party runtime dependencies in core.
   actions:
     - theme: brand
       text: Get started
       link: /GETTING_STARTED
     - theme: alt
-      text: API decision tree
-      link: /API_DECISION_TREE
+      text: Import diagnostics
+      link: /api/csv#inspectcsv-csv-options
     - theme: alt
       text: View on GitHub
       link: https://github.com/Linol-Hamelton/jtcsv
 
 features:
-  - title: 18 KB gz, tree-shakable
+  - title: Check CSV before importing
     details: >
-      Subpath imports — `jtcsv/csv`, `jtcsv/json`, `jtcsv/streams`,
-      `jtcsv/ndjson`, `jtcsv/tsv`, `jtcsv/errors`. Pay for what you
-      import.
-  - title: CSV injection guard by default
+      `inspectCsv` and `inspectCsvStream` report duplicate headers, missing or
+      extra fields, required effective columns and raw preview cells with stable
+      diagnostics. The preview is bounded, not the full imported dataset.
+  - title: Real incremental inspection
     details: >
-      Cells starting with `= + - @ \t \r` are escaped before they ever
-      reach Excel or Numbers. On by default — flip off only if you
-      know why.
-  - title: Streaming + worker threads
+      Read File/Blob, Web Streams or Node input incrementally with UTF-8 across
+      chunk boundaries, awaited progress, cancellation and explicit cleanup.
+  - title: Spreadsheet-safe exports
     details: >
-      Node `Transform` streams, async iterators, and an opt-in
-      worker-thread pool when the input is large enough to amortize
-      spawn cost.
-  - title: TypeScript-native
+      CSV writers neutralize recognized formula prefixes by default. Parsing
+      untrusted input is separate from application authorization and validation.
+  - title: Node and browser surfaces
     details: >
-      Strict TypeScript baseline, first-class `.d.ts`, and a regression
-      ratchet that won't let strict errors climb back up.
-  - title: Provenance-signed releases
+      Sync/async conversion, Node Transform streams, worker helpers, NDJSON/TSV,
+      CLI and checked import entries. Unsupported options fail explicitly instead
+      of silently changing behavior.
+  - title: Measured, not assumed
     details: >
-      Every release ≥ 3.0 ships with a Sigstore attestation. Verify
-      with `npm audit signatures`.
-  - title: Migration codemod
+      Benchmark fixtures validate complete equivalent output before timing.
+      Compare gzip with gzip, include transitive modules and measure on your
+      deployment hardware. No universal "fastest" claim.
+  - title: Release assurance
     details: >
-      `npx jtcsv-codemod papaparse 'src/**/*.{js,ts}'` rewrites
-      imports and call sites automatically.
+      Installed-tarball checks, external TypeScript consumers, real Chromium,
+      Firefox and WebKit, bounded load tests and production dependency audits
+      are release gates. They are not proof of the absence of unknown defects.
 ---
+
+::: warning Publication status
+These pages describe the prepared **6.0.0** release candidate. The currently
+published npm core was **5.0.0** when this documentation was built. Check the
+[npm package](https://www.npmjs.com/package/jtcsv) and
+[changelog](https://github.com/Linol-Hamelton/jtcsv/blob/main/CHANGELOG.md)
+before upgrading. The 6.0 major includes migration-relevant option and type changes.
+:::
+
+## Start with the data contract
+
+```js
+import { inspectCsv } from 'jtcsv/import';
+
+const report = inspectCsv(csvText, {
+  requiredColumns: ['id', 'name'],
+  previewRows: 20
+});
+
+if (!report.valid) {
+  console.log(report.errors, report.meta.complete);
+}
+```
+
+`report.data` is a bounded preview of valid rows, not a complete import. See
+[CSV import options](/api/csv#inspectcsv-csv-options) for limits and error codes.
+
+For incremental files and streams:
+
+```js
+import { inspectCsvStream } from 'jtcsv/import/stream';
+
+const report = await inspectCsvStream(file, {
+  requiredColumns: ['id'],
+  signal: abortController.signal,
+  onProgress: ({ bytesRead, done }) => updateProgress(bytesRead, done)
+});
+```
+
+[Get started](/GETTING_STARTED) · [API reference](/API_INTRO) ·
+[Benchmarks and limitations](/BENCHMARKS)

@@ -4,13 +4,11 @@ name: Release
 #
 #  - On every push to main: open / update a "Version Packages" PR that
 #    consumes pending .changeset/*.md files and bumps versions.
-#  - On merge of that PR: publish each updated workspace package to npm.
+#  - Publication requires a separate manually dispatched confirmation.
 #
-# Authentication: npm Trusted Publishing (OIDC), with an automation token as
-# fallback. Trusted Publishing needs no secret at all — npm verifies the
-# workflow's OIDC identity — and it attaches a provenance attestation
-# automatically, which is what puts the "Built and signed on GitHub Actions"
-# badge on the npm page.
+# Authentication: npm Trusted Publishing (OIDC), with a separately configured
+# token fallback. Actual registry permissions and provenance must be verified;
+# workflow configuration alone is not evidence that publication will succeed.
 #
 # Setting it up is done once per package, on npmjs.com:
 #   Package -> Settings -> Trusted Publisher -> GitHub Actions
@@ -18,18 +16,23 @@ name: Release
 #     Repository:           jtcsv
 #     Workflow filename:    release.yml
 #     Environment:          (leave empty)
-# Repeat for: jtcsv, jtcsv-codemod, jtcsv-excel, jtcsv-react, jtcsv-vue.
+# Repeat for all six packages, including jtcsv-exceljs. Verify direct-publish
+# permission: newer trusted publisher configurations can be stage-only.
 #
-# Until that is configured, publishing falls back to NODE_AUTH_TOKEN and no
-# provenance is produced. NPM_TOKEN was already a repo secret but was never
-# exposed under the name the generated .npmrc reads (NODE_AUTH_TOKEN), so the
-# workflow could not authenticate at all and releases were being published by
-# hand from a laptop — which is also why no version ever carried an
-# attestation, and why the provenance badge in the README had to be removed.
+# First publication is dependency-ordered and separately authorized. The
+# release:registry barrier must observe core/engine prerequisites before
+# Changesets can publish dependents. Do not infer access from metadata alone.
 
 on:
   push:
     branches: [main]
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: 'Authorize actual npm publication after reviewing staged versions and registry prerequisites'
+        type: boolean
+        required: true
+        default: false
 
 concurrency: ${{ github.workflow }}-${{ github.ref }}
 
@@ -51,13 +54,11 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020  # v4
         with:
-          node-version: 20
+          node-version: 24
           registry-url: https://registry.npmjs.org
-          cache: npm
 
-      # Node 20 ships npm 10, which has no Trusted Publishing support. The
-      # major is pinned rather than tracking latest so a new npm major cannot
-      # change publish behaviour without a commit here.
+      # Trusted publishing requires Node >=22.14 and npm >=11.5.1. Pin the
+      # tooling major; public package engines remain Node >=18.17.
       - name: Use an npm that supports Trusted Publishing
         run: |
           npm install -g npm@11
@@ -69,8 +70,23 @@ jobs:
       - name: Build
         run: npm run build
 
+      - name: Install pinned browser runtimes
+        run: node node_modules/playwright/cli.js install --with-deps chromium firefox webkit
+
+      - name: Verify real-browser workflows and bounded load
+        run: npm run verify:p1
+
       - name: Test (skip benchmarks/load/memory)
         run: npm run test:ci
+
+      - name: Test companion packages
+        run: npm run test:packages
+
+      - name: Test public declarations
+        run: npm run test:types
+
+      - name: Verify installed public tarballs and audit production consumer
+        run: npm run verify:packages -- --audit
 
       - name: Verify browser bundles
         run: npm run verify:browser
@@ -89,7 +105,7 @@ jobs:
         uses: changesets/action@a45c4d594aa4e2c509dc14a9f2b3b67ba3780d0d  # v1.9.0
         with:
           version: npm run release:version
-          publish: npm run release:publish
+          publish: ${{ github.event_name == 'workflow_dispatch' && inputs.publish && 'npm run release:publish' || '' }}
           commit: 'chore: version packages'
           title: 'chore: version packages'
         env:

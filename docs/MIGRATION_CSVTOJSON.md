@@ -20,19 +20,23 @@ This guide helps you migrate from [csvtojson](https://github.com/Keyang/node-csv
 
 ## Why Migrate?
 
-| Feature | csvtojson | jtcsv |
+| Contract | csvtojson | jtcsv (prepared 6.0) |
 |---------|-----------|-------|
 | CSV → JSON | ✅ | ✅ |
 | JSON → CSV | ❌ | ✅ |
 | Streaming | ✅ | ✅ |
-| TypeScript Support | @types package | Native |
-| CSV Injection Protection | Manual | Built-in (default) |
+| TypeScript declarations | @types package | Shipped source/declarations |
+| Export formula protection | N/A (reader) | Enabled on CSV writers by default |
 | NDJSON Support | ❌ | ✅ |
-| TSV Support | Via delimiter | Native API |
-| RFC 4180 Compliance | Partial | Full |
-| Bundle Size | ~45KB | ~55KB |
-| Zero Dependencies | No | Yes (core) |
-| Performance | Good | Better (see benchmarks) |
+| TSV Support | Via delimiter | Dedicated entry |
+| Checked import diagnostics | Parse/event errors | `inspectCsv`/`inspectCsvStream` bounded report |
+| Type coercion | Library-specific defaults | Opt-in; identifiers remain strings by default |
+| Bundle size or speed | Not a universal winner | Measure equivalent work on target data |
+
+Migration is not a rename: `fromString` becomes asynchronous `csvToJsonAsync`,
+`fromFile` becomes `readCsvAsJson`, and unsupported event/stream/options forms
+must be reviewed manually. The codemod preserves the whole file with a TODO when
+it cannot prove an equivalent rewrite.
 
 ## Installation
 

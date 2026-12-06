@@ -5,36 +5,51 @@ description: All the packages, codemods, framework adapters, and integrations th
 
 # jtcsv Ecosystem
 
-jtcsv is a JSON ↔ CSV toolkit shipped as ONE small published package (~18 KB
-gz) with optional siblings for Excel, codemods, framework adapters, and a
-terminal UI. This page is the map.
+jtcsv is a CSV/JSON toolkit with a dependency-light core and separately versioned
+optional packages for Excel, migration codemods, React/Vue adapters, server
+integrations and a terminal UI. The documentation describes the prepared 6.0
+release; check npm before installing an unpublished candidate.
 
 ## Distinguishing pillars
 
-- ~18 KB gzipped for `jtcsv/csv` — about half of papaparse for the same workhorse.
-- CSV-injection guard by default (`preventCsvInjection: true` covers `=`, `+`, `-`, `@` prefixes per OWASP).
-- Tree-shakable subpath imports across 9 entries (`jtcsv/csv`, `/json`, `/streams`, `/ndjson`, `/tsv`, `/errors`, `/browser`, `/plugins`, `/schema`).
-- Three formats in one package — CSV, NDJSON, and TSV first-class (one dependency, not three).
-- TypeScript-native source — `.d.ts` generated from real types; strict-tsconfig clean on the public surface with a CI ratchet.
-- Zero runtime dependencies in the core; Sigstore-signed npm provenance (`npm audit signatures jtcsv` verifies).
-- Migration codemod — `npx jtcsv-codemod papaparse|csvtojson` rewrites imports and call sites. No competitor ships one.
-- Worker threads (Node) opt-in via `useWorkers`; Web Workers (browser) via the `jtcsv-workers` subpath.
+- Checked import diagnostics and capped previews before accepting a file.
+- Incremental File/Blob/Web Stream/AsyncIterable inspection with cancellation.
+- CSV-injection protection on writers by default (recognized `=`, `+`, `-`, `@` prefixes).
+- Universal and tree-shakable subpaths, including `/import` and `/import/stream`.
+- CSV, NDJSON and TSV in one package instead of three dependencies.
+- TypeScript source plus maintained root/browser declarations and external consumer checks.
+- No mandatory third-party runtime dependencies in core conversion; the CLI
+  `tinyglobby` optional dependency installs by default unless omitted.
+- Local 6.0 release gates cover installed tarballs, real browsers, bounded load,
+  production audit and source/artifact provenance. Registry signatures and build
+  provenance are still separate claims.
+- Conservative migration codemod: only reviewed syntax is rewritten; unsupported
+  options/callbacks preserve the original file with a TODO.
 
-## Published packages
+## Prepared public packages
 
-| Package | Version | Role | Install |
-|---|---|---|---|
-| jtcsv | 3.2.3 | Core JSON↔CSV/NDJSON/TSV toolkit. Streaming, browser-safe, zero deps. | `npm i jtcsv` |
-| jtcsv-codemod | 0.2.0 | jscodeshift transforms for migrations from papaparse / csvtojson / csv-parser. | `npx jtcsv-codemod papaparse` |
-| jtcsv-excel | 2.1.0 | Excel (.xlsx) round-trip via exceljs as a peer dep. | `npm i jtcsv-excel exceljs jtcsv` |
-| jtcsv-react   | 0.1.0 | React hooks + components for jtcsv (useCsvUpload, useCsvParse, `<CsvDropZone>`). | `npm i jtcsv-react jtcsv react` |
-| jtcsv-vue     | 0.1.0 | Vue 3 plugin + composables + v-csv-upload directive. | `npm i jtcsv-vue jtcsv vue` |
+These are the versions prepared in the local source and npm tarballs. They are
+**not yet published**, and exact registry availability must be verified first.
+The currently published core baseline is 5.0.0.
 
-Note: `jtcsv-excel` is staged for npm publish in the Phase 4 release window.
-Until then it lives in the monorepo and can be linked locally via npm
-workspaces.
+| Package | Prepared | Role |
+|---|---|---|
+| `jtcsv` | 6.0.0 | Core conversion, CLI, browser entries and import inspection |
+| `jtcsv-codemod` | 0.3.0 | Reviewed Papa Parse / csvtojson migrations |
+| `jtcsv-exceljs` | 4.4.0 | Source-provenanced MIT Node ExcelJS security backport |
+| `jtcsv-excel` | 4.0.0 | Excel integration using the exact backport dependency |
+| `jtcsv-react` | 2.0.0 | React helpers + headless checked import |
+| `jtcsv-vue` | 2.0.0 | Vue helpers + headless checked import (Vue ≥3.5.42) |
 
-All three of jtcsv-excel, jtcsv-react, jtcsv-vue are staged for unscoped publish in Phase 5 — see [docs/ECOSYSTEM_RENAMES.md](/ECOSYSTEM_RENAMES) for the rename plan; the imminent jtcsv@3.3.0-beta.0 cut on the next dist-tag is the first opportunity to publish them alongside the core.
+`jtcsv-excel` uses `jtcsv-exceljs` directly. A separate application `require('exceljs')`
+is not constructor-identical; use `JtcsvExcel.ExcelJS` for the raw module. The
+engine preserves Node workbook/CSV/streaming APIs but does not ship stale browser
+bundles. First publication is dependency-ordered: publish and verify core and
+engine before the adapters.
+
+Private `@jtcsv/*` workspaces are not public release targets. The `@jtcsv` npm
+scope is unavailable to this project; all public siblings are unscoped `jtcsv-*`.
+
 
 ## Planned packages
 
@@ -85,10 +100,12 @@ untrusted-string-derived. See [Plugin authoring](/PLUGIN_AUTHORING) and
 
 ## Browser bundle
 
-`jtcsv/browser` is a self-contained UMD + ESM bundle (~16 KB ESM / ~16 KB
-UMD — browser ESM bundle, distinct from the ~18 KB gz `jtcsv/csv` subpath)
-with a separate Web Worker integration via the `jtcsv-workers` subpath (see
-[Browser Workers](/BROWSER_WORKERS)).
+`jtcsv/browser` is a browser-safe ESM/CJS/UMD surface (currently about 20 KB gzip
+for the full ESM browser bundle), separate from the smaller subpath entries.
+Browser worker pool helpers live at `jtcsv/browser/workers` and require a publicly
+deployed worker asset (see [Browser Workers](/BROWSER_WORKERS)). Run `npm run size`
+for exact current costs; they are not competitor comparisons.
+
 
 ## Codemods
 
@@ -110,11 +127,16 @@ instead of being silently dropped.
 
 ## Security & provenance
 
-Every release ≥3.0 is published with `--provenance` via GitHub Actions; the
-Sigstore attestation is verifiable with `npm audit signatures jtcsv`.
-Supply-chain controls: zero runtime deps in the core, OpenSSF Scorecard run
-nightly, all GitHub Actions SHA-pinned, Dependabot weekly. See
-[Threat Model](/THREAT_MODEL) for STRIDE + ADRs.
+Published 5.0.0 had registry signatures but no confirmed `dist.attestations`
+build provenance when checked in December 2026. The prepared release is verified
+locally by exact tarball hashes and installed-package/audit gates. Before claiming
+provenance, verify the actual registry metadata and attestation cryptography.
+`npm audit signatures` verifies registry signatures and any available attestations;
+a registry signature alone does not prove the build came from GitHub Actions.
+Supply-chain controls: no mandatory third-party runtime dependencies in core,
+OpenSSF Scorecard configured, GitHub Actions SHA-pinned, Dependabot configured.
+See [Threat Model](/THREAT_MODEL) for STRIDE + ADRs.
+
 
 ## What's NOT in the ecosystem
 

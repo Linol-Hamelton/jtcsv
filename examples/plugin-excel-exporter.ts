@@ -6,7 +6,7 @@
  * @date 2026-01-22
  */
 
-import ExcelJS from "exceljs";
+import ExcelJS from "jtcsv-exceljs";
 
 /**
  * Плагин для экспорта в Excel формат

@@ -12,7 +12,9 @@
  * const utf8Text = convertToUtf8(buffer, encoding);
  */
 
-import { ValidationError } from '../errors';
+import { ConfigurationError, ValidationError } from '../errors';
+import { csvToJson } from '../../csv-to-json';
+import type { CsvToJsonOptions } from '../types';
 
 export interface DetectEncodingOptions {
   fallback?: 'utf8' | 'utf16le' | 'utf16be' | string;
@@ -22,10 +24,10 @@ export interface AutoDetectAndConvertOptions {
   fallback?: string;
 }
 
-export interface CsvToJsonWithEncodingOptions {
+export interface CsvToJsonWithEncodingOptions extends Omit<CsvToJsonOptions, 'fastPathMode'> {
   encoding?: 'auto' | 'utf8' | 'utf16le' | 'utf16be' | string;
   fallbackEncoding?: string;
-  [key: string]: any;
+  fastPathMode?: 'objects' | 'compact';
 }
 
 /**
@@ -70,20 +72,36 @@ export function convertToUtf8(buffer: Buffer, encoding: string = 'utf8'): string
   if (!Buffer.isBuffer(buffer)) {
     throw new ValidationError('Input must be a Buffer');
   }
+  if (typeof encoding !== 'string') {
+    throw new ConfigurationError('encoding must be a supported encoding name');
+  }
+  const normalized = encoding.toLowerCase().replace(/[-_]/g, '');
+  const sourceEncoding = normalized === 'utf16be' ? 'utf16be'
+    : normalized === 'utf16le' || normalized === 'ucs2' ? 'utf16le'
+      : normalized === 'utf8' ? 'utf8' : encoding.toLowerCase();
+  if (sourceEncoding !== 'utf16be' && !Buffer.isEncoding(sourceEncoding)) {
+    throw new ConfigurationError(`Unsupported encoding: ${encoding}`);
+  }
   
   let offset = 0;
   
   // Skip BOM
-  if (encoding === 'utf8' && buffer.length >= 3 && buffer[0] === 0xEF && buffer[1] === 0xBB && buffer[2] === 0xBF) {
+  if (sourceEncoding === 'utf8' && buffer.length >= 3 && buffer[0] === 0xEF && buffer[1] === 0xBB && buffer[2] === 0xBF) {
     offset = 3;
-  } else if (encoding === 'utf16be' && buffer.length >= 2 && buffer[0] === 0xFE && buffer[1] === 0xFF) {
+  } else if (sourceEncoding === 'utf16be' && buffer.length >= 2 && buffer[0] === 0xFE && buffer[1] === 0xFF) {
     offset = 2;
-  } else if (encoding === 'utf16le' && buffer.length >= 2 && buffer[0] === 0xFF && buffer[1] === 0xFE) {
+  } else if (sourceEncoding === 'utf16le' && buffer.length >= 2 && buffer[0] === 0xFF && buffer[1] === 0xFE) {
     offset = 2;
   }
   
-  const slice = buffer.slice(offset);
-  return slice.toString(encoding as BufferEncoding);
+  const slice = buffer.subarray(offset);
+  if ((sourceEncoding === 'utf16le' || sourceEncoding === 'utf16be') && slice.length % 2 !== 0) {
+    throw new ValidationError('UTF-16 input must contain complete two-byte code units');
+  }
+  if (sourceEncoding === 'utf16be') {
+    return Buffer.from(slice).swap16().toString('utf16le');
+  }
+  return slice.toString(sourceEncoding as BufferEncoding);
 }
 
 /**
@@ -116,7 +134,18 @@ export async function csvToJsonWithEncoding(
   input: Buffer | string,
   parseOptions: CsvToJsonWithEncodingOptions = {}
 ): Promise<any[]> {
+  if (!parseOptions || typeof parseOptions !== 'object' || Array.isArray(parseOptions)) {
+    throw new ConfigurationError('Options must be an object');
+  }
   const { encoding = 'auto', fallbackEncoding = 'utf8', ...restOptions } = parseOptions;
+  if (typeof encoding !== 'string' || typeof fallbackEncoding !== 'string') {
+    throw new ConfigurationError('encoding and fallbackEncoding must be strings');
+  }
+  if ((restOptions as CsvToJsonOptions).fastPathMode === 'stream') {
+    throw new ConfigurationError('csvToJsonWithEncoding returns an array; use csvToJsonIterator for stream mode');
+  }
+  // Validate names even for already-decoded strings rather than ignoring typos.
+  convertToUtf8(Buffer.alloc(0), encoding === 'auto' ? fallbackEncoding : encoding);
   
   let text: string;
   if (Buffer.isBuffer(input)) {
@@ -132,8 +161,7 @@ export async function csvToJsonWithEncoding(
     throw new ValidationError('Input must be a Buffer or string');
   }
   
-  // csvToJson will be provided by the caller or imported elsewhere
-  throw new Error('csvToJson function not available. This function requires csvToJson to be provided.');
+  return csvToJson(text, restOptions) as any[];
 }
 
 /**

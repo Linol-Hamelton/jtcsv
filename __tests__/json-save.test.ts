@@ -2,9 +2,12 @@ import { describe, test, expect, beforeEach, afterEach, jest } from '@jest/globa
 import { saveAsJson, saveAsJsonSync } from '../index';
 import fs from 'fs';
 import path from 'path';
+import os from 'os';
 
 describe('JSON Save Functions', () => {
-  const testFilePath = path.join(__dirname, 'test-output.json');
+  const testDir = fs.mkdtempSync(path.join(os.tmpdir(), 'jtcsv-json-save-'));
+  const testFilePath = path.join(testDir, 'test-output.json');
+  afterAll(() => { fs.rmSync(testDir, { recursive: true, force: true }); });
   const testData = [
     { id: 1, name: 'John', active: true, score: 95.5 },
     { id: 2, name: 'Jane', active: false, score: 88.0 }
@@ -90,7 +93,7 @@ describe('JSON Save Functions', () => {
   });
   
   test('saveAsJson should create directories if needed', async () => {
-    const nestedPath = path.join(__dirname, 'nested', 'dir', 'test-output.json');
+    const nestedPath = path.join(testDir, 'nested', 'dir', 'test-output.json');
     
     await saveAsJson(testData, nestedPath);
     

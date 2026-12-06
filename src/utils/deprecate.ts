@@ -6,25 +6,25 @@
  * silently, so log volume stays bounded. Browser builds get a no-op
  * `process` shim from rollup, so the wrapper simply forwards the call.
  *
- * Removal target for current aliases: jtcsv 5.0.
+ * Current aliases remain supported until a separately announced major release.
  */
 
 const warned = new Set<string>();
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-type AnyFn = (...args: any[]) => any;
+type AnyFn = (..._args: any[]) => any;
 
 export function deprecate<F extends AnyFn>(
   fn: F,
   name: string,
   replacement: string,
-  removal = '5.0'
+  removal?: string
 ): F {
   const wrapper = function (this: unknown, ...args: Parameters<F>): ReturnType<F> {
     if (!warned.has(name)) {
       warned.add(name);
       const msg =
-        `${name}() is deprecated and will be removed in jtcsv ${removal}. ` +
+        `${name}() is deprecated. ` +
+        (removal ? `It will be removed in jtcsv ${removal}. ` : 'Removal is not scheduled; a future major will announce migration. ') +
         `Use ${replacement}() instead.`;
       // process.emitWarning is Node-only; guard so the helper also works in
       // browser/worker bundles where rollup provides a process shim or none.
@@ -32,13 +32,12 @@ export function deprecate<F extends AnyFn>(
         try {
           process.emitWarning(msg, {
             type: 'DeprecationWarning',
-            code: `JTCSV_DEP_${name.toUpperCase()}`,
+            code: `JTCSV_DEP_${name.toUpperCase()}`
           });
         } catch {
           // Ignore: some Node builds reject unknown emitWarning options.
         }
       } else if (typeof console !== 'undefined' && typeof console.warn === 'function') {
-        // eslint-disable-next-line no-console
         console.warn(`[DeprecationWarning] ${msg}`);
       }
     }

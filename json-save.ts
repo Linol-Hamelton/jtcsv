@@ -240,7 +240,7 @@ export function saveAsJsonSync(
 }
 
 /**
- * Asynchronous version with worker thread support for large datasets
+ * Asynchronous compatibility helper; saving a JSON file does not use workers.
  * 
  * @param data - Data to save as JSON
  * @param filePath - Path to save the JSON file
@@ -258,12 +258,16 @@ export async function saveAsJsonAsync(
   } = {}
 ): Promise<void> {
   return safeExecuteAsync(async () => {
-    const { useWorkers: _useWorkers = false, workerCount: _unusedWorkerCount, chunkSize: _unusedChunkSize, onProgress: _unusedOnProgress, ...saveOptions } = options;
-    // saveAsJson is I/O-bound (a single fs.writeFile). Worker threads help
-    // CPU-bound work (parsing, serialization), not the I/O syscall itself.
-    // We accept the useWorkers flag for API symmetry but route to the
-    // standard async path; future work could parallelize JSON.stringify
-    // for very large objects via streaming serialization.
+    if (!options || typeof options !== 'object' || Array.isArray(options)) {
+      throw new ConfigurationError('Options must be an object');
+    }
+    const { useWorkers = false, workerCount, chunkSize, onProgress, ...saveOptions } = options;
+    if (typeof useWorkers !== 'boolean') {
+      throw new ConfigurationError('useWorkers must be a boolean');
+    }
+    if (useWorkers || workerCount !== undefined || chunkSize !== undefined || onProgress !== undefined) {
+      throw new ConfigurationError('saveAsJsonAsync does not support worker or progress options; use saveAsJson for file writes');
+    }
     await saveAsJson(data, filePath, saveOptions);
   }, 'FILE_SYSTEM_ERROR', { function: 'saveAsJsonAsync' });
 }

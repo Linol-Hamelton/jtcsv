@@ -20,7 +20,6 @@ import { JsonToCsvStreamOptions, AnyObject, AnyArray } from './src/types';
 
 // Import schema validator from utils
 import { createSchemaValidators } from './src/utils/schema-validator';
-import { parallelJsonToCsv } from './src/workers/parallelize';
 
 /**
  * Creates a transform stream that converts JSON objects to CSV rows
@@ -41,6 +40,12 @@ import { parallelJsonToCsv } from './src/workers/parallelize';
  */
 export function createJsonToCsvStream(options: JsonToCsvStreamOptions = {}): Transform {
   return safeExecuteSync(() => {
+    if (!options || typeof options !== 'object' || Array.isArray(options)) {
+      throw new ConfigurationError('Options must be an object');
+    }
+    if (options.memoryLimit !== undefined || options.memoryWarningThreshold !== undefined) {
+      throw new ConfigurationError('In-memory limits are not supported by JSON streams; use maxRecords to limit streamed records');
+    }
     const {
       delimiter = ',',
       includeHeaders = true,
@@ -97,6 +102,17 @@ export function createJsonToCsvStream(options: JsonToCsvStreamOptions = {}): Tra
 
     if (normalizeQuotes !== undefined && typeof normalizeQuotes !== 'boolean') {
       throw new ConfigurationError('normalizeQuotes must be a boolean');
+    }
+    if (typeof preventCsvInjection !== 'boolean' || typeof rfc4180Compliant !== 'boolean'
+      || typeof addBOM !== 'boolean' || typeof flatten !== 'boolean') {
+      throw new ConfigurationError('preventCsvInjection, rfc4180Compliant, addBOM and flatten must be booleans');
+    }
+    if (typeof flattenSeparator !== 'string' || flattenSeparator.length === 0
+      || !Number.isInteger(flattenMaxDepth) || flattenMaxDepth < 0) {
+      throw new ConfigurationError('Flattening requires a non-empty separator and a nonnegative integer depth');
+    }
+    if (arrayHandling !== 'stringify' && arrayHandling !== 'join') {
+      throw new ConfigurationError('JSON streams support arrayHandling stringify or join; use batch jsonToCsv for expand');
     }
     
     // Create schema validator if schema is provided
@@ -166,7 +182,7 @@ export function createJsonToCsvStream(options: JsonToCsvStreamOptions = {}): Tra
             throw new ValidationError('Input data must be objects');
           }
           
-          let row: AnyObject = chunk;
+          let row: AnyObject = { ...chunk };
           
           // Apply schema validation if provided
           if (schemaValidators && Object.keys(schemaValidators).length > 0) {
@@ -220,6 +236,9 @@ export function createJsonToCsvStream(options: JsonToCsvStreamOptions = {}): Tra
             
             headersWritten = true;
           }
+          if (Object.keys(row).some(key => !headers.includes(key))) {
+            throw new ValidationError('A streamed row contains columns not present in the initial header; provide all columns in template');
+          }
           
           // Convert row to CSV
           const values = headers.map(header => {
@@ -238,11 +257,6 @@ export function createJsonToCsvStream(options: JsonToCsvStreamOptions = {}): Tra
                   break;
                 case 'join':
                   value = value.join(', ');
-                  break;
-                case 'expand':
-                  // For expand, we would need to handle differently
-                  // For now, join with semicolon
-                  value = value.join('; ');
                   break;
               }
             }
@@ -276,7 +290,7 @@ export function createJsonToCsvStream(options: JsonToCsvStreamOptions = {}): Tra
             const templateKeys = Object.keys(template || {});
             if (templateKeys.length > 0) {
               headers = templateKeys;
-              outputHeaders = headers.map(header => renameMap[header] || header);
+              outputHeaders = headers.map(header => Object.prototype.hasOwnProperty.call(renameMap, header) ? renameMap[header] || header : header);
               
               if (addBOM) {
                 this.push('\uFEFF');
@@ -440,21 +454,27 @@ export async function streamJsonToCsvAsync(
     useWorkers?: boolean;
     workerCount?: number;
     chunkSize?: number;
-    onProgress?: (_progress: { processed: number; total: number; percentage: number }) => void;
+    onProgress?: (_progress: { processed: number; total: number; percentage: number }) => void | Promise<void>;
   } = {}
 ): Promise<string> {
   return safeExecuteAsync(async () => {
-    const { useWorkers = false, workerCount, chunkSize: _unusedChunkSize, onProgress: _unusedOnProgress, ...streamOptions } = options;
-    if (!useWorkers || !Array.isArray(data)) {
-      return streamJsonToCsv(data, streamOptions);
+    if (!options || typeof options !== 'object' || Array.isArray(options)) {
+      throw new ConfigurationError('Options must be an object');
     }
-    return parallelJsonToCsv(
-      data,
-      streamOptions as Record<string, unknown>,
-      { concurrency: workerCount ?? 0 },
-       
-      (input, opts) => streamJsonToCsv(input as any, opts as any)
-    );
+    const { useWorkers = false, workerCount, chunkSize, onProgress, ...streamOptions } = options;
+    if (typeof useWorkers !== 'boolean') {
+      throw new ConfigurationError('useWorkers must be a boolean');
+    }
+    if (useWorkers || workerCount !== undefined || chunkSize !== undefined) {
+      throw new ConfigurationError('streamJsonToCsvAsync does not support worker options; use jsonToCsvAsync for batch workers');
+    }
+    if (onProgress !== undefined && typeof onProgress !== 'function') {
+      throw new ConfigurationError('onProgress must be a function');
+    }
+    const result = await streamJsonToCsv(data, streamOptions);
+    const total = Array.isArray(data) ? data.length : 1;
+    await onProgress?.({ processed: total, total, percentage: 100 });
+    return result;
   }, 'STREAM_PROCESSING_ERROR', { function: 'streamJsonToCsvAsync' });
 }
 
@@ -539,7 +559,7 @@ function determineHeaders(
   }
   
   // Apply rename map
-  const outputHeaders = headers.map(header => renameMap[header] || header);
+  const outputHeaders = headers.map(header => Object.prototype.hasOwnProperty.call(renameMap, header) ? renameMap[header] || header : header);
   
   return { headers, outputHeaders };
 }
@@ -559,13 +579,12 @@ function formatCsvRow(
         return `"${value.replace(/"/g, '""')}"`;
       }
       return value;
-    } else {
-      // Simple escaping
-      if (value.includes(delimiter) || value.includes('\n')) {
-        return `"${value}"`;
-      }
-      return value;
     }
+    // Both dialects need CSV quoting; the legacy mode only differs on reads.
+    if (value.includes('"') || value.includes(delimiter) || value.includes('\n') || value.includes('\r')) {
+      return `"${value.replace(/"/g, '""')}"`;
+    }
+    return value;
   });
   
   return escapedValues.join(delimiter) + '\n';
@@ -623,6 +642,7 @@ function flattenObject(
   
   function flatten(current: any, prefix: string, depth: number) {
     if (depth > maxDepth) {
+      result[prefix] = typeof current === 'object' && current !== null ? JSON.stringify(current) : current;
       return;
     }
     

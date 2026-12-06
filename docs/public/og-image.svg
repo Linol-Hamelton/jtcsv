@@ -27,23 +27,23 @@
        JetBrains Mono, which is not installed on most machines (and never on a
        rasteriser), so the line ran past the right edge everywhere else:
        42 chars x 48 x 0.6 = 1210px against a 1040px text column. -->
-  <text x="80" y="400" font-family="'JetBrains Mono', 'DM Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="38" font-weight="400" fill="#E2E8F0">JSON ↔ CSV toolkit for Node.js and browser</text>
+  <text x="80" y="400" font-family="'JetBrains Mono', 'DM Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="38" font-weight="400" fill="#E2E8F0">CSV/JSON for Node.js and browser</text>
 
   <!-- Pillar chips at y=500. Each pill is sized chars x 0.62em + 40px padding,
        so the label cannot overflow its rounded background when the font
        falls back. -->
   <g font-family="'JetBrains Mono', 'DM Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="24" font-weight="500" fill="#FFFFFF">
     <g transform="translate(80 500)">
-      <rect x="0" y="0" width="174" height="56" rx="28" ry="28" fill="#FFFFFF22" stroke="#FFFFFF66" stroke-width="1"/>
-      <text x="20" y="36">~18 KB gz</text>
+      <rect x="0" y="0" width="232" height="56" rx="28" ry="28" fill="#FFFFFF22" stroke="#FFFFFF66" stroke-width="1"/>
+      <text x="20" y="36">Checked imports</text>
     </g>
-    <g transform="translate(272 500)">
-      <rect x="0" y="0" width="293" height="56" rx="28" ry="28" fill="#FFFFFF22" stroke="#FFFFFF66" stroke-width="1"/>
-      <text x="20" y="36">Zero runtime deps</text>
+    <g transform="translate(330 500)">
+      <rect x="0" y="0" width="354" height="56" rx="28" ry="28" fill="#FFFFFF22" stroke="#FFFFFF66" stroke-width="1"/>
+      <text x="20" y="36">Streaming inspection</text>
     </g>
-    <g transform="translate(583 500)">
-      <rect x="0" y="0" width="486" height="56" rx="28" ry="28" fill="#FFFFFF22" stroke="#FFFFFF66" stroke-width="1"/>
-      <text x="20" y="36">CSV injection guard by default</text>
+    <g transform="translate(702 500)">
+      <rect x="0" y="0" width="338" height="56" rx="28" ry="28" fill="#FFFFFF22" stroke="#FFFFFF66" stroke-width="1"/>
+      <text x="20" y="36">Formula-safe exports</text>
     </g>
   </g>
 </svg>

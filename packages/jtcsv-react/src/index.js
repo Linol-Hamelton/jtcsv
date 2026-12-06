@@ -11,6 +11,7 @@
 const React = require('react');
 const jsxRuntime = require('react/jsx-runtime');
 const jtcsvBrowser = require('jtcsv/browser');
+const { inspectCsvStream } = require('jtcsv/import/stream');
 
 const {
   parseCsvFile,
@@ -26,6 +27,142 @@ const {
 } = jtcsvBrowser;
 
 // ---------------------------------------------------------------------------
+// useCsvImport
+// ---------------------------------------------------------------------------
+
+// Snapshot the latest options and callbacks per inspect, not per render closure.
+function useCsvImport(options = {}) {
+  const optionsRef = React.useRef(options);
+  optionsRef.current = options;
+  const mounted = React.useRef(true);
+  const generation = React.useRef(0);
+  const active = React.useRef(null);
+  const [state, setState] = React.useState({ report: null, progress: null, error: null, status: 'idle' });
+
+  React.useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      generation.current++;
+      const previous = active.current;
+      active.current = null;
+      previous?.detach();
+      previous?.controller.abort();
+    };
+  }, []);
+
+  const cancel = React.useCallback(() => {
+    active.current?.cancel();
+  }, []);
+
+  const reset = React.useCallback(() => {
+    const id = ++generation.current;
+    const previous = active.current;
+    active.current = null;
+    previous?.detach();
+    previous?.controller.abort();
+    if (mounted.current && generation.current === id) {
+      setState({ report: null, progress: null, error: null, status: 'idle' });
+    }
+  }, []);
+
+  const inspect = React.useCallback(async (source, overrides = {}) => {
+    if (!mounted.current) return null;
+    // Abort cleanup can synchronously call inspect again; that newer call wins.
+    const id = ++generation.current;
+    const previous = active.current;
+    active.current = null;
+    previous?.detach();
+    previous?.controller.abort();
+    if (!mounted.current || generation.current !== id) return null;
+    const controller = new AbortController();
+    const operation = { controller, detach: () => {}, cancel: (_reason) => {} };
+    const current = () => mounted.current && generation.current === id && active.current === operation;
+    const wait = pending => new Promise((resolve, reject) => {
+      const { signal } = controller;
+      const aborted = () => {
+        signal.removeEventListener('abort', aborted);
+        reject(signal.reason);
+      };
+      signal.addEventListener('abort', aborted, { once: true });
+      pending.then(value => {
+        signal.removeEventListener('abort', aborted);
+        resolve(value);
+      }, error => {
+        signal.removeEventListener('abort', aborted);
+        reject(error);
+      });
+      if (signal.aborted) aborted();
+    });
+    operation.cancel = (reason) => {
+      if (!current()) return;
+      generation.current++;
+      active.current = null;
+      operation.detach();
+      setState(previous => ({ ...previous, error: null, status: 'cancelled' }));
+      controller.abort(reason);
+    };
+    active.current = operation;
+    setState({ report: null, progress: null, error: null, status: 'inspecting' });
+
+    let onError;
+    try {
+      // Keep framework callbacks out of the core's strictly validated options.
+      const { onComplete, onError: errorCallback, ...base } = optionsRef.current;
+      onError = errorCallback;
+      const merged = { ...base, ...overrides };
+      const { signal, onProgress } = merged;
+      if (onProgress !== undefined && typeof onProgress !== 'function') {
+        throw new TypeError('onProgress must be a function');
+      }
+      if (signal !== undefined) {
+        if (!signal || typeof signal.aborted !== 'boolean'
+          || typeof signal.addEventListener !== 'function' || typeof signal.removeEventListener !== 'function') {
+          throw new TypeError('signal must be an AbortSignal');
+        }
+        const abort = () => operation.cancel(signal.reason);
+        signal.addEventListener('abort', abort, { once: true });
+        operation.detach = () => signal.removeEventListener('abort', abort);
+        if (signal.aborted) abort();
+      }
+      if (!current()) return null;
+      const report = await wait(inspectCsvStream(source, {
+        ...merged,
+        signal: controller.signal,
+        onProgress: async progress => {
+          if (!current()) return;
+          setState(previous => ({ ...previous, progress }));
+          if (!current()) return;
+          await onProgress?.(progress);
+        },
+      }));
+      if (!current()) return null;
+      await wait(Promise.resolve(onComplete?.(report)));
+      if (!current()) return null;
+      setState(previous => ({ ...previous, report, error: null, status: 'complete' }));
+      return report;
+    } catch (reason) {
+      if (!current()) return null;
+      const error = reason instanceof Error ? reason : new Error(String(reason));
+      setState(previous => ({ ...previous, report: null, error, status: 'error' }));
+      if (!current()) return null;
+      try {
+        await wait(Promise.resolve(onError?.(error)));
+      } catch (callbackError) {
+        if (!current()) return null;
+        throw callbackError;
+      }
+      return null;
+    } finally {
+      operation.detach();
+      if (active.current === operation) active.current = null;
+    }
+  }, []);
+
+  return { ...state, inspect, cancel, reset, isInspecting: state.status === 'inspecting' };
+}
+
+// ---------------------------------------------------------------------------
 // useCsvUpload
 // ---------------------------------------------------------------------------
 
@@ -38,12 +175,25 @@ function useCsvUpload(options) {
   const [isParsing, setIsParsing] = React.useState(false);
   const [error, setError] = React.useState(null);
   const [isDragging, setIsDragging] = React.useState(false);
+  const mounted = React.useRef(true);
+  const generation = React.useRef(0);
+
+  React.useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      generation.current++;
+    };
+  }, []);
 
   const handleFiles = React.useCallback(
     async function handleFiles(files) {
       if (!files) return [];
       const arr = Array.from(files);
       if (arr.length === 0) return [];
+      if (!mounted.current) return [];
+      const id = ++generation.current;
+      const current = () => mounted.current && generation.current === id;
 
       setIsParsing(true);
       setError(null);
@@ -53,15 +203,17 @@ function useCsvUpload(options) {
           const rows = await parseCsvFile(f, parseOptions);
           if (Array.isArray(rows)) merged.push.apply(merged, rows);
         }
-        if (onParsed) onParsed(merged);
+        if (current() && onParsed) onParsed(merged);
         return merged;
       } catch (err) {
         const e = err instanceof Error ? err : new Error(String(err));
-        setError(e);
-        if (onError) onError(e);
+        if (current()) {
+          setError(e);
+          if (onError) onError(e);
+        }
         return [];
       } finally {
-        setIsParsing(false);
+        if (current()) setIsParsing(false);
       }
     },
     [parseOptions, onParsed, onError]
@@ -159,6 +311,13 @@ const CsvDropZone = React.forwardRef(function CsvDropZone(props, ref) {
     if (inputRef.current) inputRef.current.click();
   }, []);
 
+  const onKeyDown = React.useCallback(function (event) {
+    if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) {
+      event.preventDefault();
+      onClick();
+    }
+  }, [onClick]);
+
   const baseClass = ['jtcsv-react-dropzone'];
   if (isDragging) baseClass.push('is-dragging');
   if (isParsing) baseClass.push('is-parsing');
@@ -191,6 +350,7 @@ const CsvDropZone = React.forwardRef(function CsvDropZone(props, ref) {
         role: 'button',
         tabIndex: 0,
         onClick,
+        onKeyDown,
         className: baseClass.join(' '),
       },
       dropzoneProps,
@@ -200,6 +360,7 @@ const CsvDropZone = React.forwardRef(function CsvDropZone(props, ref) {
 });
 
 module.exports = {
+  useCsvImport,
   useCsvUpload,
   useCsvParse,
   useCsvDownload,

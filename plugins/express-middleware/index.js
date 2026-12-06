@@ -284,7 +284,8 @@ function jtcsvExpressMiddleware(options = {}) {
           const csvData = typeof inputData === 'string' ? inputData : String(inputData);
           stats.inputSize = Buffer.byteLength(csvData);
           
-          result = await csvToJson(csvData, conversionOptions);
+          const { preventCsvInjection: _exportProtection, ...parseOptions } = conversionOptions;
+          result = await csvToJson(csvData, parseOptions);
           stats.outputSize = Buffer.byteLength(JSON.stringify(result));
           
         } else {

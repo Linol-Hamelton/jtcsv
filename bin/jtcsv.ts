@@ -10,8 +10,10 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import * as readline from 'readline';
+import { randomUUID } from 'crypto';
 import { pipeline } from 'stream/promises';
 import * as jtcsv from '../index';
+import { validateJsonFilePath } from '../json-save';
 import * as transformLoaderImport from '../src/utils/transform-loader';
 import * as schemaValidatorImport from '../src/utils/schema-validator';
 
@@ -20,7 +22,7 @@ const transformLoader: any = transformLoaderImport;
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const schemaValidator: any = schemaValidatorImport;
 // VERSION is kept in sync with package.json by the release process.
-const VERSION = '5.0.0';
+const VERSION = '6.0.0';
 
 type ConversionResult = {
   records?: number;
@@ -66,9 +68,10 @@ async function applyTransform(data, transformFile: any): Promise<any> {
       );
     }
   } catch (error: any) {
-    throw new Error(
-      `Failed to apply transform from ${transformFile}: ${error.message}`
-    );
+    throw Object.assign(new Error(`Failed to apply transform from ${transformFile}: ${error.message}`), {
+      cause: error,
+      code: error.code
+    });
   }
 }
 
@@ -117,9 +120,9 @@ ${color('MAIN COMMANDS:', 'bright')}
   ${color('version', 'blue')}          Show version information
 
 ${color('STREAMING SUBCOMMANDS:', 'bright')}
-  ${color('stream json-to-csv', 'dim')}    Stream JSON to CSV
+  ${color('stream json-to-csv', 'dim')}    Stream NDJSON objects to CSV (not JSON arrays)
   ${color('stream csv-to-json', 'dim')}    Stream CSV to JSON
-  ${color('stream file-to-csv', 'dim')}    Stream file to CSV
+  ${color('stream file-to-csv', 'dim')}    Stream NDJSON objects to CSV
   ${color('stream file-to-json', 'dim')}   Stream file to JSON
 
 ${color('BATCH SUBCOMMANDS:', 'bright')}
@@ -191,6 +194,9 @@ ${color('CONVERSION OPTIONS:', 'bright')}
   ${color('--chunk-size=', 'cyan')}N       Chunk size in bytes (default: 65536)
   ${color('--buffer-size=', 'cyan')}N      Buffer size in records (default: 1000)
   ${color('--add-bom', 'cyan')}            Add UTF-8 BOM for Excel compatibility
+  Streaming requires file paths (no stdin/stdout or --transform files).
+  JSON streaming requires one object per line, identical keys, no nested objects.
+  JSON streaming rejects --flatten, --normalize-quotes and --schema.
   ${color('BATCH OPTIONS:', 'bright')}
   ${color('--recursive', 'cyan')}          Process directories recursively
   ${color('--pattern=', 'cyan')}GLOB       File pattern to match
@@ -240,6 +246,51 @@ async function readStdin(): Promise<string> {
   });
 }
 
+async function withAtomicOutput(outputFile: string, write: (temporaryFile: string) => Promise<unknown>): Promise<void> {
+  const destination = path.resolve(outputFile);
+  const temporary = path.join(path.dirname(destination), `.jtcsv-${randomUUID()}.tmp${path.extname(destination)}`);
+  // Reserve exclusively: a collision must never truncate or delete someone else's file.
+  const handle = await fs.promises.open(temporary, 'wx', 0o600);
+  try {
+    await handle.close();
+    await write(temporary);
+    await fs.promises.rename(temporary, destination);
+  } catch (error: any) {
+    const failure = error.originalError && /^E[A-Z]+$/.test(error.originalError.code)
+      ? error.originalError
+      : error;
+    await handle.close().catch(() => {});
+    try {
+      await fs.promises.unlink(temporary);
+    } catch (cleanupError: any) {
+      if (cleanupError.code !== 'ENOENT') {
+        failure.message += ` (temporary output cleanup failed: ${cleanupError.message})`;
+      }
+    }
+    throw failure;
+  }
+}
+
+async function applyRowTransform(data: any[], transformFile: string): Promise<any[]> {
+  const transform = transformLoader.loadTransform(transformFile);
+  return Promise.all(data.map((row, index) => transform(row, index)));
+}
+
+function validateBatchOutputs(files: string[], outputDir: string, mode: 'json' | 'csv' | 'mixed'): void {
+  const normalize = (file: string) => process.platform === 'win32' ? path.resolve(file).toLowerCase() : path.resolve(file);
+  const inputs = new Set(files.map(normalize));
+  const outputs = new Set<string>();
+  for (const file of files) {
+    const json = mode === 'json' || (mode === 'mixed' && file.toLowerCase().endsWith('.json'));
+    if (mode === 'mixed' && !json && !file.toLowerCase().endsWith('.csv')) continue;
+    const output = normalize(path.join(outputDir, path.basename(file, json ? '.json' : '.csv') + (json ? '.csv' : '.json')));
+    if (outputs.has(output) || inputs.has(output)) {
+      throw new Error(`Batch output collides with another output or input: ${output}; use a separate output directory and unique basenames.`);
+    }
+    outputs.add(output);
+  }
+}
+
 // ============================================================================
 // CONVERSION FUNCTIONS
 // ============================================================================
@@ -268,37 +319,6 @@ async function convertJsonToCsv(inputFile, outputFile, options: any): Promise<Co
           'dim'
         )
       );
-    }
-
-    if (options.transform) {
-      if (shouldLog) {
-        console.log(
-          color(`Applying transform from: ${options.transform}`, 'dim')
-        );
-      }
-      let transformedData;
-try {
-        transformedData = transformLoader.applyTransform(
-          jsonData,
-          options.transform
-        );
-        if (shouldLog) {
-          console.log(
-            color(
-              `✓ Transform applied to ${transformedData.length} records`,
-              'green'
-            )
-          );
-        }
-      } catch (transformError: any) {
-        console.error(
-          color(`✗ Transform error: ${transformError.message}`, 'red')
-        );
-        if (options.debug) {
-          console.error(transformError.stack);
-        }
-        process.exit(1);
-      }
     }
 
     // Prepare options for jtcsv
@@ -331,7 +351,7 @@ try {
     if (useStdout) {
       process.stdout.write(csvData);
     } else {
-      await fs.promises.writeFile(outputFile, csvData, 'utf8');
+      await withAtomicOutput(outputFile, temporary => fs.promises.writeFile(temporary, csvData, 'utf8'));
     }
 
     const elapsed = Date.now() - startTime;
@@ -358,11 +378,7 @@ try {
       time: elapsed
     };
   } catch (error: any) {
-    console.error(color(`✗ Error: ${error.message}`, 'red'));
-    if (options.debug) {
-      console.error(error.stack);
-    }
-    process.exit(1);
+    throw error;
   }
 }
 
@@ -416,7 +432,7 @@ async function convertCsvToJson(inputFile, outputFile, options: any): Promise<Co
         );
       }
       try {
-        transformedData = transformLoader.applyTransform(
+        transformedData = await applyRowTransform(
           jsonData,
           options.transform
         );
@@ -435,7 +451,7 @@ async function convertCsvToJson(inputFile, outputFile, options: any): Promise<Co
         if (options.debug) {
           console.error(transformError.stack);
         }
-        process.exit(1);
+        throw transformError;
       }
     }
 
@@ -448,7 +464,7 @@ async function convertCsvToJson(inputFile, outputFile, options: any): Promise<Co
     if (useStdout) {
       process.stdout.write(jsonOutput);
     } else {
-      await fs.promises.writeFile(outputFile, jsonOutput, 'utf8');
+      await withAtomicOutput(outputFile, temporary => fs.promises.writeFile(temporary, jsonOutput, 'utf8'));
     }
 
     const elapsed = Date.now() - startTime;
@@ -475,11 +491,7 @@ async function convertCsvToJson(inputFile, outputFile, options: any): Promise<Co
       time: elapsed
     };
   } catch (error: any) {
-    console.error(color(`✗ Error: ${error.message}`, 'red'));
-    if (options.debug) {
-      console.error(error.stack);
-    }
-    process.exit(1);
+    throw error;
   }
 }
 
@@ -516,7 +528,7 @@ async function saveAsCsv(inputFile, outputFile, options: any): Promise<Conversio
           rfc4180Compliant: options.rfc4180Compliant
         });
 
-        const transformedJson = transformLoader.applyTransform(
+        const transformedJson = await applyRowTransform(
           parsedData,
           options.transform
         );
@@ -538,12 +550,12 @@ async function saveAsCsv(inputFile, outputFile, options: any): Promise<Conversio
         if (options.debug) {
           console.error(transformError.stack);
         }
-        process.exit(1);
+        throw transformError;
       }
     }
 
     // Write output file
-    await fs.promises.writeFile(outputFile, transformedData, 'utf8');
+    await withAtomicOutput(outputFile, temporary => fs.promises.writeFile(temporary, transformedData, 'utf8'));
 
     const elapsed = Date.now() - startTime;
     if (!options.silent) {
@@ -553,11 +565,7 @@ async function saveAsCsv(inputFile, outputFile, options: any): Promise<Conversio
 
     return { time: elapsed };
   } catch (error: any) {
-    console.error(color(`✗ Error: ${error.message}`, 'red'));
-    if (options.debug) {
-      console.error(error.stack);
-    }
-    process.exit(1);
+    throw error;
   }
 }
 
@@ -587,7 +595,7 @@ async function saveAsJson(inputFile, outputFile, options: any): Promise<Conversi
         );
       }
       try {
-        transformedData = transformLoader.applyTransform(
+        transformedData = await applyRowTransform(
           jsonData,
           options.transform
         );
@@ -601,7 +609,7 @@ async function saveAsJson(inputFile, outputFile, options: any): Promise<Conversi
         if (options.debug) {
           console.error(transformError.stack);
         }
-        process.exit(1);
+        throw transformError;
       }
     }
 
@@ -611,7 +619,9 @@ async function saveAsJson(inputFile, outputFile, options: any): Promise<Conversi
     };
 
     // Save as JSON
-    await jtcsv.saveAsJson(transformedData, outputFile, jtcsvOptions);
+    validateJsonFilePath(outputFile);
+    await fs.promises.mkdir(path.dirname(path.resolve(outputFile)), { recursive: true });
+    await withAtomicOutput(outputFile, temporary => jtcsv.saveAsJson(transformedData, temporary, jtcsvOptions));
 
     const elapsed = Date.now() - startTime;
     if (!options.silent) {
@@ -621,11 +631,7 @@ async function saveAsJson(inputFile, outputFile, options: any): Promise<Conversi
 
     return { time: elapsed };
   } catch (error: any) {
-    console.error(color(`✗ Error: ${error.message}`, 'red'));
-    if (options.debug) {
-      console.error(error.stack);
-    }
-    process.exit(1);
+    throw error;
   }
 }
 
@@ -666,7 +672,7 @@ async function convertNdjsonToCsv(inputFile, outputFile, options: any): Promise<
     const csvData = jtcsv.jsonToCsv(jsonData, jtcsvOptions);
 
     // Write output file
-    await fs.promises.writeFile(outputFile, csvData, 'utf8');
+    await withAtomicOutput(outputFile, temporary => fs.promises.writeFile(temporary, csvData, 'utf8'));
 
     const elapsed = Date.now() - startTime;
     if (!options.silent) {
@@ -690,11 +696,7 @@ async function convertNdjsonToCsv(inputFile, outputFile, options: any): Promise<
       time: elapsed
     };
   } catch (error: any) {
-    console.error(color(`✗ Error: ${error.message}`, 'red'));
-    if (options.debug) {
-      console.error(error.stack);
-    }
-    process.exit(1);
+    throw error;
   }
 }
 
@@ -725,7 +727,7 @@ async function convertCsvToNdjson(inputFile, outputFile, options: any): Promise<
     const ndjsonData = jtcsv.jsonToNdjson(jsonData);
 
     // Write output file
-    await fs.promises.writeFile(outputFile, ndjsonData, 'utf8');
+    await withAtomicOutput(outputFile, temporary => fs.promises.writeFile(temporary, ndjsonData, 'utf8'));
 
     const elapsed = Date.now() - startTime;
     if (!options.silent) {
@@ -749,11 +751,7 @@ async function convertCsvToNdjson(inputFile, outputFile, options: any): Promise<
       time: elapsed
     };
   } catch (error: any) {
-    console.error(color(`✗ Error: ${error.message}`, 'red'));
-    if (options.debug) {
-      console.error(error.stack);
-    }
-    process.exit(1);
+    throw error;
   }
 }
 
@@ -775,7 +773,7 @@ async function convertNdjsonToJson(inputFile, outputFile, options: any): Promise
       : JSON.stringify(jsonData);
 
     // Write output file
-    await fs.promises.writeFile(outputFile, jsonOutput, 'utf8');
+    await withAtomicOutput(outputFile, temporary => fs.promises.writeFile(temporary, jsonOutput, 'utf8'));
 
     const elapsed = Date.now() - startTime;
     if (!options.silent) {
@@ -799,11 +797,7 @@ async function convertNdjsonToJson(inputFile, outputFile, options: any): Promise
       time: elapsed
     };
   } catch (error: any) {
-    console.error(color(`✗ Error: ${error.message}`, 'red'));
-    if (options.debug) {
-      console.error(error.stack);
-    }
-    process.exit(1);
+    throw error;
   }
 }
 
@@ -827,7 +821,7 @@ async function convertJsonToNdjson(inputFile, outputFile, options: any): Promise
     const ndjsonData = jtcsv.jsonToNdjson(jsonData);
 
     // Write output file
-    await fs.promises.writeFile(outputFile, ndjsonData, 'utf8');
+    await withAtomicOutput(outputFile, temporary => fs.promises.writeFile(temporary, ndjsonData, 'utf8'));
 
     const elapsed = Date.now() - startTime;
     if (!options.silent) {
@@ -851,11 +845,7 @@ async function convertJsonToNdjson(inputFile, outputFile, options: any): Promise
       time: elapsed
     };
   } catch (error: any) {
-    console.error(color(`✗ Error: ${error.message}`, 'red'));
-    if (options.debug) {
-      console.error(error.stack);
-    }
-    process.exit(1);
+    throw error;
   }
 }
 
@@ -924,7 +914,7 @@ async function unwrapJson(inputFile, outputFile, options: any): Promise<Conversi
       : JSON.stringify(unwrappedData);
 
     // Write output file
-    await fs.promises.writeFile(outputFile, jsonOutput, 'utf8');
+    await withAtomicOutput(outputFile, temporary => fs.promises.writeFile(temporary, jsonOutput, 'utf8'));
 
     const elapsed = Date.now() - startTime;
     const recordCount = Array.isArray(unwrappedData) ? unwrappedData.length : 1;
@@ -950,11 +940,7 @@ async function unwrapJson(inputFile, outputFile, options: any): Promise<Conversi
       time: elapsed
     };
   } catch (error: any) {
-    console.error(color(`✗ Error: ${error.message}`, 'red'));
-    if (options.debug) {
-      console.error(error.stack);
-    }
-    process.exit(1);
+    throw error;
   }
 }
 
@@ -993,7 +979,7 @@ async function preprocessJson(inputFile, outputFile, options: any): Promise<Conv
         );
       }
       try {
-        transformedData = transformLoader.applyTransform(
+        transformedData = await applyRowTransform(
           processedData,
           options.transform
         );
@@ -1012,7 +998,7 @@ async function preprocessJson(inputFile, outputFile, options: any): Promise<Conv
         if (options.debug) {
           console.error(transformError.stack);
         }
-        process.exit(1);
+        throw transformError;
       }
     }
 
@@ -1034,7 +1020,7 @@ async function preprocessJson(inputFile, outputFile, options: any): Promise<Conv
       : JSON.stringify(transformedData);
 
     // Write output file
-    await fs.promises.writeFile(outputFile, jsonOutput, 'utf8');
+    await withAtomicOutput(outputFile, temporary => fs.promises.writeFile(temporary, jsonOutput, 'utf8'));
 
     const elapsed = Date.now() - startTime;
     if (!options.silent) {
@@ -1058,11 +1044,7 @@ async function preprocessJson(inputFile, outputFile, options: any): Promise<Conv
       time: elapsed
     };
   } catch (error: any) {
-    console.error(color(`✗ Error: ${error.message}`, 'red'));
-    if (options.debug) {
-      console.error(error.stack);
-    }
-    process.exit(1);
+    throw error;
   }
 }
 
@@ -1073,191 +1055,75 @@ async function preprocessJson(inputFile, outputFile, options: any): Promise<Conv
 async function streamJsonToCsv(inputFile, outputFile, options: any): Promise<void> {
   const startTime = Date.now();
   let recordCount = 0;
+  if (!options.silent) {
+    console.log(color('Streaming NDJSON to CSV...', 'dim'));
+  }
 
-  try {
-    if (!options.silent) {
-      console.log(color('Streaming JSON to CSV...', 'dim'));
-    }
-
-    // Create streams
-    const readStream = fs.createReadStream(inputFile, 'utf8');
-    const writeStream = fs.createWriteStream(outputFile, 'utf8');
-
-    // Add UTF-8 BOM if requested
-    if (options.addBOM) {
-      writeStream.write('\uFEFF');
-    }
-
-    // Parse JSON stream
-    let buffer = '';
-    const isFirstChunk = true;
-    let headersWritten = false;
-
-    readStream.on('data', (chunk) => {
-      buffer += chunk;
-
-      // Try to parse complete JSON objects
-      const lines = buffer.split('\n');
-      buffer = lines.pop() || '';
-
-      for (const line of lines) {
-        if (line.trim()) {
-          try {
-            const obj = JSON.parse(line);
-            // Apply renameMap if provided
-            let finalObj = obj;
-            if (options.renameMap) {
-              const renameMap = options.renameMap as Record<string, string>;
-              finalObj = {};
-              for (const [oldKey, newKey] of Object.entries(renameMap)) {
-                if (oldKey in obj) {
-                  (finalObj as any)[newKey] = (obj as any)[oldKey];
-                }
-              }
-              // Copy remaining fields
-              for (const [key, value] of Object.entries(obj)) {
-                if (!(key in renameMap)) {
-                  (finalObj as any)[key] = value;
-                }
-              }
-            }
-            recordCount++;
-
-            // Write headers on first object
-            if (!headersWritten && options.includeHeaders !== false) {
-              const headers = Object.keys(finalObj);
-              writeStream.write(headers.join(options.delimiter || ',') + '\n');
-              headersWritten = true;
-            }
-
-            // Write CSV row
-            const row =
-              Object.values(finalObj)
-                .map((value) => {
-                  const str = String(value);
-                  if (
-                    str.includes(options.delimiter || ',') ||
-                    str.includes('"') ||
-                    str.includes('\n')
-                  ) {
-                    return `"${str.replace(/"/g, '""')}"`;
-                  }
-                  return str;
-                })
-                .join(options.delimiter || ',') + '\n';
-
-            writeStream.write(row);
-
-            // Show progress
-            if (options.verbose && recordCount % 10000 === 0) {
-              process.stdout.write(
-                color(
-                  `  Processed ${recordCount.toLocaleString()} records\r`,
-                  'dim'
-                )
-              );
-            }
-          } catch (error: any) {
-            // Skip invalid JSON lines
-            if (options.debug) {
-              console.warn(
-                color(
-                  `  Warning: Skipping invalid JSON line: ${error.message}`,
-                  'yellow'
-                )
-              );
+  await withAtomicOutput(outputFile, async temporary => {
+    const csvStream = jtcsv.createJsonToCsvStream({ ...options, addBOM: false });
+    let keys: string[] | undefined;
+    let lineNumber = 0;
+    const parseRecord = (line: string) => {
+      lineNumber++;
+      if (!line.trim()) {
+        return undefined;
+      }
+      let row;
+      try {
+        row = JSON.parse(line);
+      } catch (error: any) {
+        throw new Error(`Invalid NDJSON at line ${lineNumber}: ${error.message}. Streaming requires one JSON object per line; use json-to-csv for JSON arrays.`);
+      }
+      if (!row || typeof row !== 'object' || Array.isArray(row)) {
+        throw new Error(`Streaming requires one JSON object per line (line ${lineNumber}); use json-to-csv for JSON arrays.`);
+      }
+      const rowKeys = Object.keys(row).sort();
+      if (keys && (rowKeys.length !== keys.length || rowKeys.some((key, index) => key !== keys[index]))) {
+        throw new Error(`Streaming NDJSON requires the same keys in every object (line ${lineNumber}); use json-to-csv for heterogeneous records.`);
+      }
+      keys = rowKeys;
+      if (Object.values(row).some(value => value !== null && typeof value === 'object' && !Array.isArray(value))) {
+        throw new Error(`Streaming NDJSON does not support nested objects (line ${lineNumber}); use json-to-csv instead.`);
+      }
+      recordCount++;
+      return row;
+    };
+    await pipeline(
+      fs.createReadStream(inputFile, { encoding: 'utf8', highWaterMark: options.chunkSize }),
+      async function* (chunks) {
+        let buffer = '';
+        for await (const chunk of chunks) {
+          buffer += chunk;
+          let newline;
+          while ((newline = buffer.indexOf('\n')) !== -1) {
+            const row = parseRecord(buffer.slice(0, newline));
+            buffer = buffer.slice(newline + 1);
+            if (row !== undefined) {
+              yield row;
             }
           }
         }
-      }
-    });
-
-    readStream.on('end', async () => {
-      // Process remaining buffer
-      if (buffer.trim()) {
-        try {
-          const obj = JSON.parse(buffer);
-
-          // Apply renameMap if provided
-          let finalObj = obj;
-          if (options.renameMap) {
-            const renameMap = options.renameMap as Record<string, string>;
-            finalObj = {};
-            for (const [oldKey, newKey] of Object.entries(renameMap)) {
-              if (oldKey in obj) {
-                (finalObj as any)[newKey] = (obj as any)[oldKey];
-              }
-            }
-            // Copy remaining fields
-            for (const [key, value] of Object.entries(obj)) {
-              if (!(key in renameMap)) {
-                (finalObj as any)[key] = value;
-              }
-            }
+        if (buffer.length > 0) {
+          const row = parseRecord(buffer);
+          if (row !== undefined) {
+            yield row;
           }
-
-          recordCount++;
-
-          if (!headersWritten && options.includeHeaders !== false) {
-            const headers = Object.keys(finalObj);
-            writeStream.write(headers.join(options.delimiter || ',') + '\n');
-          }
-
-          const row =
-            Object.values(finalObj)
-              .map((value) => {
-                const str = String(value);
-                if (
-                  str.includes(options.delimiter || ',') ||
-                  str.includes('"') ||
-                  str.includes('\n')
-                ) {
-                  return `"${str.replace(/"/g, '""')}"`;
-                }
-                return str;
-              })
-              .join(options.delimiter || ',') + '\n';
-
-          writeStream.write(row);
-        } catch (error: any) {
-          // Skip invalid JSON
         }
-      }
+      },
+      csvStream,
+      async function* (chunks) {
+        if (options.addBOM) {
+          yield '\uFEFF';
+        }
+        yield* chunks;
+      },
+      fs.createWriteStream(temporary, 'utf8')
+    );
+  });
 
-      writeStream.end();
-
-      // Wait for write stream to finish
-      await new Promise<void>((resolve) =>
-        writeStream.on('finish', () => resolve())
-      );
-
-      const elapsed = Date.now() - startTime;
-      if (!options.silent) {
-        console.log(
-          color(
-            `\n✓ Streamed ${recordCount.toLocaleString()} records in ${elapsed}ms`,
-            'green'
-          )
-        );
-        console.log(color(`  Output: ${outputFile}`, 'dim'));
-      }
-    });
-
-    readStream.on('error', (error) => {
-      console.error(color(`✗ Stream error: ${error.message}`, 'red'));
-      process.exit(1);
-    });
-
-    writeStream.on('error', (error) => {
-      console.error(color(`✗ Write error: ${error.message}`, 'red'));
-      process.exit(1);
-    });
-  } catch (error: any) {
-    console.error(color(`✗ Error: ${error.message}`, 'red'));
-    if (options.debug) {
-      console.error(error.stack);
-    }
-    process.exit(1);
+  if (!options.silent) {
+    console.log(color(`\n✓ Streamed ${recordCount.toLocaleString()} records in ${Date.now() - startTime}ms`, 'green'));
+    console.log(color(`  Output: ${outputFile}`, 'dim'));
   }
 }
 
@@ -1270,211 +1136,59 @@ async function streamCsvToJson(inputFile, outputFile, options: any): Promise<voi
       console.log(color('Streaming CSV to JSON...', 'dim'));
     }
 
-    // Create streams
-    const readStream = fs.createReadStream(inputFile, 'utf8');
-    const writeStream = fs.createWriteStream(outputFile, 'utf8');
-
-    // Write JSON array opening bracket
-    writeStream.write('[\n');
-
-    let buffer = '';
-    let isFirstRow = true;
-    let headers = [];
-    // Detected from the header row when --delimiter is not given.
-    let streamDelimiter: string | undefined = options.delimiter;
-
-    readStream.on('data', (chunk) => {
-      buffer += chunk;
-
-      // Process complete lines
-      const lines = buffer.split('\n');
-      buffer = lines.pop() || '';
-
-      for (let i = 0; i < lines.length; i++) {
-        const line = lines[i].trim();
-        if (!line) {
-          continue;
-        }
-
-        rowCount++;
-
-        // Parse CSV line
-        // Detect from the first line, then hold that choice for the file.
-        if (streamDelimiter === undefined) {
-          streamDelimiter = jtcsv.autoDetectDelimiter(line);
-        }
-
-        // Parse CSV line
-        const fields = parseCsvLineSimple(line, streamDelimiter);
-
-        // First row might be headers
-        if (rowCount === 1 && options.hasHeaders !== false) {
-          headers = fields;
-          continue;
-        }
-
-        // Create JSON object
-        const obj = {};
-        const fieldCount = Math.min(fields.length, headers.length);
-
-        for (let j = 0; j < fieldCount; j++) {
-          const header = headers[j] || `column${j + 1}`;
-          // Apply renameMap if provided
-          let finalHeader = header;
-          if (options.renameMap && options.renameMap[header]) {
-            finalHeader = options.renameMap[header];
-          }
-
-          let value = fields[j];
-
-          // Parse numbers if enabled
-          if (options.parseNumbers) {
-            // Fast numeric detection
-            const trimmed = value.trim();
-            const firstChar = trimmed.charAt(0);
-            if ((firstChar >= '0' && firstChar <= '9') || firstChar === '-' || firstChar === '.') {
-              const num = parseFloat(trimmed);
-              if (!isNaN(num) && isFinite(num)) {
-                if (String(num) === trimmed || (trimmed.includes('.') && !isNaN(Number(trimmed)))) {
-                  value = num;
-                }
-              }
-            }
-          }
-
-          // Parse booleans if enabled
-          if (options.parseBooleans) {
-            const lowerValue = value.toLowerCase();
-            if (lowerValue === 'true') {
-              value = true;
-            }
-            if (lowerValue === 'false') {
-              value = false;
-            }
-          }
-
-          obj[finalHeader] = value;
-        }
-
-        // Write JSON object
-        const jsonStr = JSON.stringify(obj);
-        if (!isFirstRow) {
-          writeStream.write(',\n');
-        }
-        writeStream.write('  ' + jsonStr);
-        isFirstRow = false;
-
-        // Show progress
-        if (options.verbose && rowCount % 10000 === 0) {
-          process.stdout.write(
-            color(`  Processed ${rowCount.toLocaleString()} rows\r`, 'dim')
-          );
-        }
-      }
+    const parser = jtcsv.createCsvToJsonStream({
+      delimiter: options.delimiter,
+      autoDetect: options.autoDetect,
+      candidates: options.candidates,
+      hasHeaders: options.hasHeaders,
+      renameMap: options.renameMap,
+      trim: options.trim,
+      parseNumbers: options.parseNumbers,
+      parseBooleans: options.parseBooleans,
+      maxRows: options.maxRows,
+      useFastPath: options.useFastPath,
+      fastPathMode: options.fastPathMode,
+      rfc4180Compliant: options.rfc4180Compliant,
+      repairRowShifts: options.repairRowShifts,
+      normalizeQuotes: options.normalizeQuotes,
+      schema: options.schema
     });
 
-    readStream.on('end', async () => {
-      // Process remaining buffer
-      if (buffer.trim()) {
-        const fields = parseCsvLineSimple(
-          buffer.trim(),
-          streamDelimiter ?? ','
-        );
-
-        if (fields.length > 0) {
+    await withAtomicOutput(outputFile, temporary => pipeline(
+      fs.createReadStream(inputFile, {
+        encoding: 'utf8',
+        highWaterMark: options.chunkSize
+      }),
+      parser,
+      async function* (rows) {
+        yield '[\n';
+        for await (const row of rows) {
+          const json = options.pretty
+            ? JSON.stringify(row, null, 2).replace(/\n/g, '\n  ')
+            : JSON.stringify(row);
+          yield (rowCount === 0 ? '' : ',\n') + '  ' + json;
           rowCount++;
-
-          // Skip if it's headers
-          if (!(rowCount === 1 && options.hasHeaders !== false)) {
-            const obj = {};
-            const fieldCount = Math.min(fields.length, headers.length);
-
-            for (let j = 0; j < fieldCount; j++) {
-              const header = headers[j] || `column${j + 1}`;
-              // Apply renameMap if provided
-              let finalHeader = header;
-              if (options.renameMap && options.renameMap[header]) {
-                finalHeader = options.renameMap[header];
-              }
-              obj[finalHeader] = fields[j];
-            }
-
-            const jsonStr = JSON.stringify(obj);
-            if (!isFirstRow) {
-              writeStream.write(',\n');
-            }
-            writeStream.write('  ' + jsonStr);
+          if (!options.silent && options.verbose && rowCount % 10000 === 0) {
+            process.stdout.write(
+              color(`  Processed ${rowCount.toLocaleString()} rows\r`, 'dim')
+            );
           }
         }
-      }
+        yield '\n]';
+      },
+      fs.createWriteStream(temporary, 'utf8')
+    ));
 
-      // Write JSON array closing bracket
-      writeStream.write('\n]');
-      writeStream.end();
-
-      // Wait for write stream to finish
-      await new Promise<void>((resolve) =>
-        writeStream.on('finish', () => resolve())
+    const elapsed = Date.now() - startTime;
+    if (!options.silent) {
+      console.log(
+        color(`\n✓ Streamed ${rowCount.toLocaleString()} rows in ${elapsed}ms`, 'green')
       );
-
-      const elapsed = Date.now() - startTime;
-      if (!options.silent) {
-        console.log(
-          color(
-            `\n✓ Streamed ${(rowCount - (options.hasHeaders !== false ? 1 : 0)).toLocaleString()} rows in ${elapsed}ms`,
-            'green'
-          )
-        );
-        console.log(color(`  Output: ${outputFile}`, 'dim'));
-      }
-    });
-
-    readStream.on('error', (error) => {
-      console.error(color(`✗ Stream error: ${error.message}`, 'red'));
-      process.exit(1);
-    });
-
-    writeStream.on('error', (error) => {
-      console.error(color(`✗ Write error: ${error.message}`, 'red'));
-      process.exit(1);
-    });
+      console.log(color(`  Output: ${outputFile}`, 'dim'));
+    }
   } catch (error: any) {
-    console.error(color(`✗ Error: ${error.message}`, 'red'));
-    if (options.debug) {
-      console.error(error.stack);
-    }
-    process.exit(1);
+    throw error;
   }
-}
-
-// Simple CSV line parser for streaming
-function parseCsvLineSimple(line, delimiter: any): any {
-  const fields = [];
-  let currentField = '';
-  let inQuotes = false;
-
-  for (let i = 0; i < line.length; i++) {
-    const char = line[i];
-
-    if (char === '"') {
-      if (inQuotes && i + 1 < line.length && line[i + 1] === '"') {
-        // Escaped quote
-        currentField += '"';
-        i++;
-      } else {
-        // Toggle quotes
-        inQuotes = !inQuotes;
-      }
-    } else if (char === delimiter && !inQuotes) {
-      fields.push(currentField);
-      currentField = '';
-    } else {
-      currentField += char;
-    }
-  }
-
-  fields.push(currentField);
-  return fields;
 }
 
 // ============================================================================
@@ -1487,21 +1201,22 @@ async function batchJsonToCsv(inputPattern, outputDir, options: any): Promise<Ba
   try {
     let glob;
     try {
-      glob = require('glob');
+      glob = require('tinyglobby');
     } catch (error: any) {
       console.error(
         color(
-          '✗ Error: The "glob" module is required for batch processing',
+          '✗ Error: The "tinyglobby" module is required for batch processing',
           'red'
         )
       );
-      console.error(color('  Install it with: npm install glob', 'cyan'));
+      console.error(color('  Install it with: npm install tinyglobby', 'cyan'));
       console.error(color('  Or update jtcsv: npm update jtcsv', 'cyan'));
       process.exit(1);
     }
-    const files = glob.sync(inputPattern, {
+    const files = glob.globSync(inputPattern, {
       absolute: true,
-      nodir: true
+      onlyFiles: true,
+      expandDirectories: false
     });
 
     if (files.length === 0) {
@@ -1517,6 +1232,7 @@ async function batchJsonToCsv(inputPattern, outputDir, options: any): Promise<Ba
 
     // Create output directory if it doesn't exist
     await fs.promises.mkdir(outputDir, { recursive: true });
+    validateBatchOutputs(files, outputDir, 'json');
 
     const results: BatchFileResult[] = [];
     const parallelLimit = options.parallel || 4;
@@ -1552,7 +1268,7 @@ async function batchJsonToCsv(inputPattern, outputDir, options: any): Promise<Ba
           if (!options.silent) {
             console.log(color(`  ✗ ${fileName}.json: ${error.message}`, 'red'));
           }
-          return { file, success: false, error: error.message };
+          return { file, success: false, error: `${error.code ? `[${error.code}] ` : ''}${error.message}` };
         }
       });
 
@@ -1577,6 +1293,10 @@ async function batchJsonToCsv(inputPattern, outputDir, options: any): Promise<Ba
       .filter((r) => r.success)
       .reduce((sum, r) => sum + (r.records || 0), 0);
 
+    if (successful !== files.length) {
+      throw new Error(`Batch processing failed for ${files.length - successful}/${files.length} files: ${results.filter(r => !r.success).map(r => `${r.file}: ${r.error}`).join('; ')}`);
+    }
+
     if (!options.silent) {
       console.log(
         color(`\n✓ Batch processing completed in ${elapsed}ms`, 'green')
@@ -1598,11 +1318,7 @@ async function batchJsonToCsv(inputPattern, outputDir, options: any): Promise<Ba
       results
     };
   } catch (error: any) {
-    console.error(color(`✗ Batch processing error: ${error.message}`, 'red'));
-    if (options.debug) {
-      console.error(error.stack);
-    }
-    process.exit(1);
+    throw error;
   }
 }
 
@@ -1612,21 +1328,22 @@ async function batchCsvToJson(inputPattern, outputDir, options: any): Promise<Ba
   try {
     let glob;
     try {
-      glob = require('glob');
+      glob = require('tinyglobby');
     } catch (error: any) {
       console.error(
         color(
-          '✗ Error: The "glob" module is required for batch processing',
+          '✗ Error: The "tinyglobby" module is required for batch processing',
           'red'
         )
       );
-      console.error(color('  Install it with: npm install glob', 'cyan'));
+      console.error(color('  Install it with: npm install tinyglobby', 'cyan'));
       console.error(color('  Or update jtcsv: npm update jtcsv', 'cyan'));
       process.exit(1);
     }
-    const files = glob.sync(inputPattern, {
+    const files = glob.globSync(inputPattern, {
       absolute: true,
-      nodir: true
+      onlyFiles: true,
+      expandDirectories: false
     });
 
     if (files.length === 0) {
@@ -1642,6 +1359,7 @@ async function batchCsvToJson(inputPattern, outputDir, options: any): Promise<Ba
 
     // Create output directory if it doesn't exist
     await fs.promises.mkdir(outputDir, { recursive: true });
+    validateBatchOutputs(files, outputDir, 'csv');
 
     const results: BatchFileResult[] = [];
     const parallelLimit = options.parallel || 4;
@@ -1677,7 +1395,7 @@ async function batchCsvToJson(inputPattern, outputDir, options: any): Promise<Ba
           if (!options.silent) {
             console.log(color(`  ✗ ${fileName}.csv: ${error.message}`, 'red'));
           }
-          return { file, success: false, error: error.message };
+          return { file, success: false, error: `${error.code ? `[${error.code}] ` : ''}${error.message}` };
         }
       });
 
@@ -1702,6 +1420,10 @@ async function batchCsvToJson(inputPattern, outputDir, options: any): Promise<Ba
       .filter((r) => r.success)
       .reduce((sum, r) => sum + (r.rows || 0), 0);
 
+    if (successful !== files.length) {
+      throw new Error(`Batch processing failed for ${files.length - successful}/${files.length} files: ${results.filter(r => !r.success).map(r => `${r.file}: ${r.error}`).join('; ')}`);
+    }
+
     if (!options.silent) {
       console.log(
         color(`\n✓ Batch processing completed in ${elapsed}ms`, 'green')
@@ -1721,11 +1443,7 @@ async function batchCsvToJson(inputPattern, outputDir, options: any): Promise<Ba
       results
     };
   } catch (error: any) {
-    console.error(color(`✗ Batch processing error: ${error.message}`, 'red'));
-    if (options.debug) {
-      console.error(error.stack);
-    }
-    process.exit(1);
+    throw error;
   }
 }
 
@@ -1735,23 +1453,24 @@ async function batchProcessMixed(inputPattern, outputDir, options: any): Promise
   try {
     let glob;
     try {
-      glob = require('glob');
+      glob = require('tinyglobby');
     } catch (error: any) {
       console.error(
         color(
-          '✗ Error: The "glob" module is required for batch processing',
+          '✗ Error: The "tinyglobby" module is required for batch processing',
           'red'
         )
       );
-      console.error(color('  Install it with: npm install glob', 'cyan'));
+      console.error(color('  Install it with: npm install tinyglobby', 'cyan'));
       console.error(color('  Or update jtcsv: npm update jtcsv', 'cyan'));
       process.exit(1);
     }
 
     // Находим все файлы
-    const files = glob.sync(inputPattern, {
+    const files = glob.globSync(inputPattern, {
       absolute: true,
-      nodir: true
+      onlyFiles: true,
+      expandDirectories: false
     });
 
     if (files.length === 0) {
@@ -1767,6 +1486,7 @@ async function batchProcessMixed(inputPattern, outputDir, options: any): Promise
 
     // Создаем выходную директорию
     await fs.promises.mkdir(outputDir, { recursive: true });
+    validateBatchOutputs(files, outputDir, 'mixed');
 
     const results: BatchFileResult[] = [];
     const parallelLimit = options.parallel || 4;
@@ -1824,7 +1544,7 @@ async function batchProcessMixed(inputPattern, outputDir, options: any): Promise
           if (!options.silent) {
             console.log(color(`  ✗ ${fileName}.json: ${error.message}`, 'red'));
           }
-          return { file, type: 'json', success: false, error: error.message };
+          return { file, type: 'json', success: false, error: `${error.code ? `[${error.code}] ` : ''}${error.message}` };
         }
       });
 
@@ -1863,7 +1583,7 @@ async function batchProcessMixed(inputPattern, outputDir, options: any): Promise
           if (!options.silent) {
             console.log(color(`  ✗ ${fileName}.csv: ${error.message}`, 'red'));
           }
-          return { file, type: 'csv', success: false, error: error.message };
+          return { file, type: 'csv', success: false, error: `${error.code ? `[${error.code}] ` : ''}${error.message}` };
         }
       });
 
@@ -1876,6 +1596,11 @@ async function batchProcessMixed(inputPattern, outputDir, options: any): Promise
     const totalRecords = results
       .filter((r) => r.success)
       .reduce((sum, r) => sum + (r.records || r.rows || 0), 0);
+
+    const failed = results.filter(r => !r.success);
+    if (failed.length > 0) {
+      throw new Error(`Batch processing failed for ${failed.length}/${results.length} files: ${failed.map(r => `${r.file}: ${r.error}`).join('; ')}`);
+    }
 
     if (!options.silent) {
       console.log(
@@ -1907,11 +1632,7 @@ async function batchProcessMixed(inputPattern, outputDir, options: any): Promise
       results
     };
   } catch (error: any) {
-    console.error(color(`✗ Batch processing error: ${error.message}`, 'red'));
-    if (options.debug) {
-      console.error(error.stack);
-    }
-    process.exit(1);
+    throw error;
   }
 }
 
@@ -1937,8 +1658,8 @@ function parseOptions(args: any): any {
     parseBooleans: false,
     useFastPath: true,
     fastPathMode: 'objects',
-    repairRowShifts: true,
-    normalizeQuotes: true,
+    repairRowShifts: false,
+    normalizeQuotes: false,
     preventCsvInjection: true,
     rfc4180Compliant: true,
     maxRecords: undefined,
@@ -2477,41 +2198,30 @@ async function main(): Promise<void> {
     const { options: streamOptions, files: streamFiles } =
         parseOptions(streamArgs);
 
+    if (streamFiles.includes('-')) {
+      throw new Error('Streaming commands require file paths; stdin/stdout (-) is not supported. Use json-to-csv or csv-to-json for stdin/stdout.');
+    }
+    if (streamOptions.transform !== undefined) {
+      throw new Error('Streaming commands do not support --transform JavaScript files; use a non-stream conversion command.');
+    }
+    if ((streamCommand === 'json-to-csv' || streamCommand === 'file-to-csv') &&
+        (streamOptions.flatten || streamOptions.normalizeQuotes || streamOptions.schema)) {
+      throw new Error('Streaming JSON-to-CSV does not support --flatten, --normalize-quotes, or --schema; use json-to-csv instead.');
+    }
+
     if (streamCommand === 'json-to-csv' && streamFiles.length >= 2) {
       await streamJsonToCsv(streamFiles[0], streamFiles[1], streamOptions);
     } else if (streamCommand === 'csv-to-json' && streamFiles.length >= 2) {
       await streamCsvToJson(streamFiles[0], streamFiles[1], streamOptions);
     } else if (streamCommand === 'file-to-csv' && streamFiles.length >= 2) {
-      // Use jtcsv streaming API if available
-      try {
-        const readStream = fs.createReadStream(streamFiles[0], 'utf8');
-        const writeStream = fs.createWriteStream(streamFiles[1], 'utf8');
-
-        if (streamOptions.addBOM) {
-          writeStream.write('\uFEFF');
-        }
-
-        const transformStream = jtcsv.createJsonToCsvStream(streamOptions);
-        await pipeline(readStream, transformStream, writeStream);
-
+      await streamJsonToCsv(streamFiles[0], streamFiles[1], { ...streamOptions, silent: true });
+      if (!streamOptions.silent) {
         console.log(color('✓ File streamed successfully', 'green'));
-      } catch (error: any) {
-        console.error(color(`✗ Streaming error: ${error.message}`, 'red'));
-        process.exit(1);
       }
     } else if (streamCommand === 'file-to-json' && streamFiles.length >= 2) {
-      // Use jtcsv streaming API if available
-      try {
-        const readStream = fs.createReadStream(streamFiles[0], 'utf8');
-        const writeStream = fs.createWriteStream(streamFiles[1], 'utf8');
-
-        const transformStream = jtcsv.createCsvToJsonStream(streamOptions);
-        await pipeline(readStream, transformStream, writeStream);
-
+      await streamCsvToJson(streamFiles[0], streamFiles[1], { ...streamOptions, silent: true });
+      if (!streamOptions.silent) {
         console.log(color('✓ File streamed successfully', 'green'));
-      } catch (error: any) {
-        console.error(color(`✗ Streaming error: ${error.message}`, 'red'));
-        process.exit(1);
       }
     } else {
       console.error(
@@ -2623,7 +2333,9 @@ process.on('unhandledRejection', (error: any) => {
 // Run main function
 if (require.main === module) {
   main().catch((error: any) => {
-    console.error(color(`\n✗ Fatal error: ${error.message}`, 'red'));
+    const original = error.originalError;
+    const code = original?.code || error.code;
+    console.error(color(`\n✗ Error${code ? ` [${code}]` : ''}: ${error.message}${original?.message ? ` (${original.message})` : ''}`, 'red'));
     process.exit(1);
   });
 }

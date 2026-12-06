@@ -1,5 +1,20 @@
 # jtcsv-vue
 
+## 2.0.0
+
+Prepared locally; not yet published.
+
+### Major Changes
+
+- Require jtcsv ^6.0.0 and security-patched Vue ^3.5.42; the previous Vue 3.3
+  minimum is no longer supported because of the matching SSR renderer advisory.
+- Add typed `useCsvImport` with bounded diagnostics/preview, awaited observers,
+  cancellation/reset, progress and effect-scope disposal.
+- Guard stale operations and synchronous watcher/reset reentry. Legacy upload
+  keeps its return shape, directive bindings update, and listeners are removed.
+- Verify TypeScript, actual CommonJS, SSR and native-file mounted browser flows.
+  Cancellation cannot undo user callback side effects; data is a preview only.
+
 ## 1.0.0
 
 ### Patch Changes

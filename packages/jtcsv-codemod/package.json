@@ -1,12 +1,15 @@
 {
   "name": "jtcsv-codemod",
-  "version": "0.2.0",
-  "description": "jscodeshift transforms for migrating to jtcsv from papaparse, csvtojson, csv-parser, and similar libraries",
+  "version": "0.3.0",
+  "description": "Reviewed jscodeshift transforms for migrating supported Papa Parse and csvtojson code to jtcsv; unsupported behavior requires manual review.",
   "bin": {
     "jtcsv-codemod": "bin/cli.js"
   },
   "main": "transforms/index.js",
   "license": "MIT",
+  "engines": {
+    "node": ">=18.17.0"
+  },
   "author": "Ruslan Fomenko",
   "repository": {
     "type": "git",
@@ -16,7 +19,7 @@
   "bugs": {
     "url": "https://github.com/Linol-Hamelton/jtcsv/issues"
   },
-  "homepage": "https://github.com/Linol-Hamelton/jtcsv/tree/main/packages/jtcsv-codemod#readme",
+  "homepage": "https://jtcsv.online/",
   "keywords": [
     "jscodeshift",
     "codemod",
@@ -27,10 +30,11 @@
     "jtcsv"
   ],
   "scripts": {
+    "prepublishOnly": "npm --prefix ../.. run prepublishOnly",
     "test": "jest"
   },
   "dependencies": {
-    "jscodeshift": "^0.15.2"
+    "jscodeshift": "^17.4.0"
   },
   "publishConfig": {
     "access": "public"
@@ -39,6 +43,7 @@
     "bin/",
     "transforms/",
     "README.md",
+    "CHANGELOG.md",
     "LICENSE"
   ]
 }

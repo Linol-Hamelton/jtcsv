@@ -1,362 +1,157 @@
 /**
- * jscodeshift transform: csvtojson → jtcsv.
- *
- * Rewrites:
- *   import csv from 'csvtojson'                  → import { csvToJson, ... } from 'jtcsv'
- *   const csv = require('csvtojson')             → const { csvToJson, ... } = require('jtcsv')
- *
- *   csv().fromString(s)                          → csvToJson(s)
- *   csv().fromString(s).then(cb)                 → csvToJson(s).then(cb)
- *   await csv().fromFile(p)                      → await readCsvAsJson(p)
- *   csv({opts}).fromString(s)                    → csvToJson(s, { ...rewritten })
- *   csv({opts}).fromFile(p)                      → readCsvAsJson(p, { ...rewritten })
- *
- *   csv().fromStream(readable).subscribe(rowCb, errCb, endCb)
- *     → readable.pipe(createCsvToJsonStream()).on('data', rowCb).on('error', errCb).on('end', endCb)
- *
- *   csv().on('data', cb).fromFile(p)             → createCsvFileToJsonStream(p).on('data', cb)  (+ TODO)
- *
- * Surfaced as TODO comments rather than silently rewritten:
- *   - csv().on('json', cb).fromString(s)         — 'json' event maps to 'data' on stream
- *   - csv().preFileLine(fn).fromFile(p)          — no jtcsv equivalent
- *
- * Option renames inside the constructor object:
- *   noheader: true       → hasHeaders: false   (negated)
- *   delimiter            → delimiter           (pass-through)
- *   checkType: true      → parseNumbers: true, parseBooleans: true (fan-out)
- *   trim                 → trim                (pass-through)
- *   output / includeColumns / ignoreColumns / colParser → dropped + TODO comment
- *
- * Run:
- *   npx jscodeshift -t node_modules/jtcsv-codemod/transforms/csvtojson-to-jtcsv.js src/
+ * Migrate only direct csv(staticOptions).fromString/fromFile Promise flows.
+ * Validate the whole file before rewriting imports; stream/event contracts and
+ * unsupported options must keep their original csvtojson binding and calls.
  */
-
-const PASSTHROUGH_OPTS = new Set(['delimiter', 'trim']);
-const DROP_OPTS = new Set(['output', 'includeColumns', 'ignoreColumns', 'colParser']);
-
-function attachTodo(j, p, note) {
-  let parent = p.parent;
-  while (parent && !/Statement$|Declaration$/.test(parent.node.type)) {
-    parent = parent.parent;
-  }
-  const target = parent ? parent.node : p.node;
-  if (!target.comments) target.comments = [];
-  target.comments.push(j.commentBlock(` ${note} `, true, false));
-}
-
-/**
- * Rewrite an options object literal from csvtojson → jtcsv semantics.
- * Returns the new ObjectExpression and a list of dropped option names.
- */
-function rewriteOptions(j, objExpr) {
-  const dropped = [];
-  const newProps = [];
-  for (const prop of objExpr.properties) {
-    if (prop.type !== 'Property' && prop.type !== 'ObjectProperty') {
-      newProps.push(prop);
-      continue;
-    }
-    const key = prop.key.name || prop.key.value;
-    if (key === 'noheader') {
-      // noheader: <val>  →  hasHeaders: !<val>
-      const val = prop.value;
-      let negated;
-      if (val.type === 'Literal' || val.type === 'BooleanLiteral') {
-        negated = j.literal(!val.value);
-      } else {
-        negated = j.unaryExpression('!', val, true);
-      }
-      newProps.push(j.property('init', j.identifier('hasHeaders'), negated));
-      continue;
-    }
-    if (key === 'checkType') {
-      // checkType: <val>  →  parseNumbers: <val>, parseBooleans: <val>
-      newProps.push(j.property('init', j.identifier('parseNumbers'), prop.value));
-      newProps.push(
-        j.property('init', j.identifier('parseBooleans'), j.identifier.from
-          ? prop.value
-          : prop.value),
-      );
-      continue;
-    }
-    if (PASSTHROUGH_OPTS.has(key)) {
-      newProps.push(prop);
-      continue;
-    }
-    if (DROP_OPTS.has(key)) {
-      dropped.push(key);
-      continue;
-    }
-    // Unknown — keep as-is; safer than dropping.
-    newProps.push(prop);
-  }
-  return { object: j.objectExpression(newProps), dropped };
-}
-
-/**
- * Walk a call chain like csv(opts).fromX(arg).y(...).z(...)
- * Returns { head, optsArg, chain } where chain is an array of
- * { method, args } in source order (outermost-first).
- */
-function flattenChain(node) {
-  // Walk from the outermost call inward, collecting (method, args)
-  // pairs. The innermost CallExpression should be `csv(...)` (the
-  // local binding); we return its first arg as optsArg.
-  const chain = [];
-  let cur = node;
-  while (
-    cur &&
-    cur.type === 'CallExpression' &&
-    cur.callee.type === 'MemberExpression' &&
-    cur.callee.property.type === 'Identifier'
-  ) {
-    chain.unshift({ method: cur.callee.property.name, args: cur.arguments });
-    cur = cur.callee.object;
-  }
-  // cur should now be a CallExpression whose callee is the local binding.
-  if (cur && cur.type === 'CallExpression' && cur.callee.type === 'Identifier') {
-    const optsArg = cur.arguments && cur.arguments[0];
-    return { headCallee: cur.callee.name, optsArg, chain };
-  }
-  return null;
-}
-
 module.exports = function transformer(file, api) {
   const j = api.jscodeshift;
   const root = j(file.source);
-  let localName = null;
+  const bindings = [];
+  const calls = [];
+  const reasons = new Set();
+  let foundCsv = false;
 
-  // 1) ESM default import.
-  root
-    .find(j.ImportDeclaration, { source: { value: 'csvtojson' } })
-    .forEach((p) => {
-      const def = p.node.specifiers.find((s) => s.type === 'ImportDefaultSpecifier');
-      if (def) localName = def.local.name;
-    });
+  root.find(j.ImportDeclaration, { source: { value: 'csvtojson' } }).forEach((p) => {
+    foundCsv = true;
+    if (p.node.importKind === 'type' || p.node.specifiers.length !== 1 ||
+        p.node.specifiers[0].type !== 'ImportDefaultSpecifier') {
+      reasons.add('named, namespace, type or side-effect imports require manual migration');
+      return;
+    }
+    bindings.push({ path: p, id: p.node.specifiers[0].local, esm: true });
+  });
+  root.find(j.CallExpression, {
+    callee: { type: 'Identifier', name: 'require' },
+    arguments: [{ value: 'csvtojson' }],
+  }).forEach((p) => {
+    foundCsv = true;
+    const parent = p.parent.node;
+    if (p.node.arguments.length !== 1 || parent.type !== 'VariableDeclarator' ||
+        parent.init !== p.node || parent.id.type !== 'Identifier' || p.scope.lookup('require')) {
+      reasons.add('indirect, destructured or shadowed require requires manual migration');
+      return;
+    }
+    bindings.push({ path: p.parent, id: parent.id, esm: false });
+  });
+  if (!foundCsv) return null;
+  if (bindings.length !== 1) reasons.add('exactly one default import or direct require is required');
 
-  // 2) CommonJS require.
-  root
-    .find(j.VariableDeclarator, {
-      init: { callee: { name: 'require' }, arguments: [{ value: 'csvtojson' }] },
-    })
-    .forEach((p) => {
-      if (p.node.id.type === 'Identifier') localName = p.node.id.name;
-    });
-
-  if (!localName) return null;
-
-  // Track which named imports from jtcsv we actually need.
-  const needed = new Set();
-
-  // 3) Walk every CallExpression that ends a csvtojson chain
-  // (i.e. the outermost call whose innermost callee is `localName`).
-  // We process from outermost in.
-  root
-    .find(j.CallExpression)
-    .filter((p) => {
-      // Skip if parent is another CallExpression with this node as callee.object —
-      // that means there is a larger enclosing chain we should rewrite instead.
-      const parent = p.parent.node;
-      if (
-        parent &&
-        parent.type === 'MemberExpression' &&
-        parent.object === p.node &&
-        p.parent.parent.node &&
-        p.parent.parent.node.type === 'CallExpression' &&
-        p.parent.parent.node.callee === parent
-      ) {
-        return false;
-      }
-      // Must be a chain whose innermost callee is the csv local binding.
-      const flat = flattenChain(p.node);
-      return !!flat && flat.headCallee === localName;
-    })
-    .forEach((p) => {
-      const flat = flattenChain(p.node);
-      if (!flat) return;
-      const { optsArg, chain } = flat;
-
-      // Look for a from* call.
-      const fromIdx = chain.findIndex(
-        (c) => c.method === 'fromString' || c.method === 'fromFile' || c.method === 'fromStream',
-      );
-      if (fromIdx === -1) return;
-      const fromCall = chain[fromIdx];
-
-      // Detect unsupported handler chains.
-      const hasOn = chain.some((c) => c.method === 'on');
-      const hasPreFileLine = chain.some((c) => c.method === 'preFileLine');
-      const hasSubscribe = chain.some((c) => c.method === 'subscribe');
-
-      // ---- preFileLine: leave the source untouched, emit TODO. ----
-      if (hasPreFileLine) {
-        attachTodo(
-          j,
-          p,
-          "TODO(jtcsv-codemod): preFileLine has no jtcsv equivalent; preprocess the stream manually before piping.",
-        );
+  if (bindings.length === 1) {
+    const binding = bindings[0];
+    if (root.find(j.JSXIdentifier, { name: binding.id.name }).size()) {
+      reasons.add('JSX references require manual migration');
+    }
+    root.find(j.Identifier, { name: binding.id.name }).forEach((p) => {
+      if (p.node === binding.id) return;
+      const constructor = p.parent;
+      if (constructor.node.type !== 'CallExpression' || constructor.node.callee !== p.node ||
+          constructor.node.optional || constructor.node.typeParameters || constructor.node.typeArguments) {
+        reasons.add('aliases, shadowed bindings or other csvtojson references require manual migration');
         return;
       }
-
-      // ---- .on('json', ...): leave, emit TODO. ----
-      const onJson = chain.find(
-        (c) =>
-          c.method === 'on' &&
-          c.args[0] &&
-          (c.args[0].value === 'json' || c.args[0].value === 'end_parsed'),
-      );
-      if (onJson) {
-        attachTodo(
-          j,
-          p,
-          "TODO(jtcsv-codemod): 'json'/'end_parsed' event maps to 'data' on createCsvToJsonStream; rewrite manually.",
-        );
+      const member = constructor.parent;
+      const from = member.parent;
+      if (member.node.type !== 'MemberExpression' || member.node.object !== constructor.node ||
+          member.node.computed || member.node.optional ||
+          !['fromString', 'fromFile'].includes(member.node.property.name) ||
+          from.node.type !== 'CallExpression' || from.node.callee !== member.node || from.node.optional ||
+          from.node.typeParameters || from.node.typeArguments ||
+          from.node.arguments.length !== 1 || from.node.arguments[0].type === 'SpreadElement') {
+        reasons.add('only direct fromString/fromFile calls with one argument are supported');
         return;
       }
-
-      // ---- Build rewritten options. ----
-      let rewrittenOpts = null;
-      let dropped = [];
-      if (optsArg && optsArg.type === 'ObjectExpression') {
-        const r = rewriteOptions(j, optsArg);
-        rewrittenOpts = r.object;
-        dropped = r.dropped;
-      }
-
-      // ---- fromStream(...).subscribe(rowCb, errCb, endCb) ----
-      if (fromCall.method === 'fromStream' && hasSubscribe) {
-        const subIdx = chain.findIndex((c) => c.method === 'subscribe');
-        const subArgs = chain[subIdx].args;
-        const readable = fromCall.args[0];
-        needed.add('createCsvToJsonStream');
-
-        // readable.pipe(createCsvToJsonStream())
-        let node = j.callExpression(
-          j.memberExpression(readable, j.identifier('pipe')),
-          [j.callExpression(j.identifier('createCsvToJsonStream'), [])],
-        );
-        const events = ['data', 'error', 'end'];
-        subArgs.forEach((cb, i) => {
-          if (!cb || cb.type === 'NullLiteral' || (cb.type === 'Literal' && cb.value === null)) return;
-          node = j.callExpression(
-            j.memberExpression(node, j.identifier('on')),
-            [j.literal(events[i]), cb],
-          );
-        });
-        p.replace(node);
-        if (dropped.length) {
-          attachTodo(
-            j,
-            p,
-            `TODO(jtcsv-codemod): dropped csvtojson options: ${dropped.join(', ')}`,
-          );
+      let tail = from;
+      while (['MemberExpression', 'OptionalMemberExpression'].includes(tail.parent.node.type) &&
+          tail.parent.node.object === tail.node) {
+        const nextMember = tail.parent;
+        const next = nextMember.parent;
+        const method = nextMember.node.property.name;
+        if (nextMember.node.computed || nextMember.node.optional ||
+            !['then', 'catch', 'finally'].includes(method) || next.node.type !== 'CallExpression' ||
+            next.node.callee !== nextMember.node || next.node.optional ||
+            next.node.typeParameters || next.node.typeArguments ||
+            next.node.arguments.length > (method === 'then' ? 2 : 1) ||
+            next.node.arguments.some((arg) => arg.type === 'SpreadElement')) {
+          reasons.add('only normal then/catch/finally Promise tails are supported; streams and events require manual migration');
+          break;
         }
-        return;
+        tail = next;
       }
-
-      // ---- .on('data', cb).fromFile(p) ----
-      if (hasOn && fromCall.method === 'fromFile') {
-        const onCall = chain.find((c) => c.method === 'on');
-        needed.add('createCsvFileToJsonStream');
-        const filePathArg = fromCall.args[0];
-        const streamCall = j.callExpression(
-          j.identifier('createCsvFileToJsonStream'),
-          rewrittenOpts ? [filePathArg, rewrittenOpts] : [filePathArg],
-        );
-        const onChain = j.callExpression(
-          j.memberExpression(streamCall, j.identifier('on')),
-          onCall.args,
-        );
-        p.replace(onChain);
-        attachTodo(
-          j,
-          p,
-          "TODO(jtcsv-codemod): createCsvFileToJsonStream returns Promise<Readable>; you may need to await it before .on().",
-        );
-        if (dropped.length) {
-          attachTodo(
-            j,
-            p,
-            `TODO(jtcsv-codemod): dropped csvtojson options: ${dropped.join(', ')}`,
-          );
-        }
-        return;
-      }
-
-      // ---- Simple fromString / fromFile, possibly followed by .then(...) ----
-      let newCall;
-      if (fromCall.method === 'fromString') {
-        needed.add('csvToJson');
-        newCall = j.callExpression(
-          j.identifier('csvToJson'),
-          rewrittenOpts ? [fromCall.args[0], rewrittenOpts] : [fromCall.args[0]],
-        );
-      } else if (fromCall.method === 'fromFile') {
-        needed.add('readCsvAsJson');
-        newCall = j.callExpression(
-          j.identifier('readCsvAsJson'),
-          rewrittenOpts ? [fromCall.args[0], rewrittenOpts] : [fromCall.args[0]],
-        );
+      const args = constructor.node.arguments;
+      const properties = [];
+      if (args.length > 1 || (args[0] && args[0].type !== 'ObjectExpression')) {
+        reasons.add('constructor options must be one static object literal');
       } else {
-        return;
+        const keys = new Set();
+        for (const prop of args[0] ? args[0].properties : []) {
+          if (!['Property', 'ObjectProperty'].includes(prop.type) || prop.computed || prop.method ||
+              (prop.kind && prop.kind !== 'init')) {
+            reasons.add('computed, spread or method options require manual migration');
+            continue;
+          }
+          const key = prop.key.type === 'Identifier' ? prop.key.name : prop.key.value;
+          const value = prop.value.value;
+          const literal = ['Literal', 'BooleanLiteral', 'StringLiteral'].includes(prop.value.type);
+          if (keys.has(key)) reasons.add('duplicate options require manual migration');
+          keys.add(key);
+          if (key === 'delimiter' && literal && typeof value === 'string' &&
+              value.length === 1 && !/[\r\n"]/.test(value)) {
+            properties.push(j.property('init', j.identifier('delimiter'), prop.value));
+          } else if (key === 'trim' && literal && typeof value === 'boolean') {
+            properties.push(j.property('init', j.identifier('trim'), prop.value));
+          } else if (key === 'noheader' && literal && value === false) {
+            properties.push(j.property('init', j.identifier('hasHeaders'), j.literal(true)));
+          } else if (key === 'checkType' && literal && value === false) {
+            properties.push(j.property('init', j.identifier('parseNumbers'), j.literal(false)));
+            properties.push(j.property('init', j.identifier('parseBooleans'), j.literal(false)));
+          } else {
+            const label = typeof key === 'string' && /^[a-zA-Z_$][\w$]*$/.test(key) ? key : '<non-identifier key>';
+            reasons.add(`unsupported or non-static option: ${label}`);
+          }
+        }
       }
+      calls.push({ path: from, properties,
+        exported: member.node.property.name === 'fromString' ? 'csvToJsonAsync' : 'readCsvAsJson' });
+    });
+  }
 
-      // Re-apply any trailing chain calls AFTER the from* (e.g. .then(cb)).
-      let result = newCall;
-      for (let i = fromIdx + 1; i < chain.length; i++) {
-        const seg = chain[i];
-        result = j.callExpression(
-          j.memberExpression(result, j.identifier(seg.method)),
-          seg.args,
-        );
+  if (!calls.length) reasons.add('no supported direct calls found');
+  if (reasons.size) {
+    const marker = '// TODO(jtcsv-codemod): skipped file; ';
+    if (file.source.includes(marker)) return null;
+    const note = `${marker}${[...reasons].join('; ')}. Original csvtojson import and calls preserved.\n`;
+    const hashbang = /^(#![^\r\n]*(?:\r?\n|$))/.exec(file.source);
+    return hashbang ? hashbang[0] + note + file.source.slice(hashbang[0].length) : note + file.source;
+  }
+
+  const names = new Map();
+  for (const { exported } of calls) {
+    if (!names.has(exported)) {
+      let local = exported;
+      let suffix = 1;
+      while (root.find(j.Identifier, { name: local }).size()) {
+        local = `jtcsv${exported[0].toUpperCase()}${exported.slice(1)}${suffix++}`;
       }
-      p.replace(result);
-      if (dropped.length) {
-        attachTodo(
-          j,
-          p,
-          `TODO(jtcsv-codemod): dropped csvtojson options: ${dropped.join(', ')}`,
-        );
-      }
-    });
-
-  // 4) Rewrite the imports / require, using the `needed` set.
-  // Ensure we always have at least csvToJson if nothing was tracked.
-  if (needed.size === 0) needed.add('csvToJson');
-  const namedSpecs = [...needed].sort();
-
-  root
-    .find(j.ImportDeclaration, { source: { value: 'csvtojson' } })
-    .forEach((p) => {
-      p.replace(
-        j.importDeclaration(
-          namedSpecs.map((n) => j.importSpecifier(j.identifier(n))),
-          j.literal('jtcsv'),
-        ),
-      );
-    });
-
-  root
-    .find(j.VariableDeclarator, {
-      init: { callee: { name: 'require' }, arguments: [{ value: 'csvtojson' }] },
-    })
-    .forEach((p) => {
-      p.replace(
-        j.variableDeclarator(
-          j.objectPattern(
-            namedSpecs.map((n) =>
-              j.property.from({
-                kind: 'init', shorthand: true,
-                key: j.identifier(n),
-                value: j.identifier(n),
-              }),
-            ),
-          ),
-          j.callExpression(j.identifier('require'), [j.literal('jtcsv')]),
-        ),
-      );
-    });
-
+      names.set(exported, local);
+    }
+  }
+  for (const call of [...calls].reverse()) {
+    const args = [call.path.node.arguments[0]];
+    if (call.properties.length) args.push(j.objectExpression(call.properties));
+    call.path.replace(j.callExpression(j.identifier(names.get(call.exported)), args));
+  }
+  const binding = bindings[0];
+  if (binding.esm) {
+    const replacement = j.importDeclaration([...names].map(([exported, local]) =>
+      j.importSpecifier(j.identifier(exported), j.identifier(local))), j.literal('jtcsv'));
+    replacement.comments = binding.path.node.comments;
+    binding.path.replace(replacement);
+  } else {
+    binding.path.node.id = j.objectPattern([...names].map(([exported, local]) =>
+      j.property.from({ kind: 'init', shorthand: exported === local,
+        key: j.identifier(exported), value: j.identifier(local) })));
+    binding.path.node.init = j.callExpression(j.identifier('require'), [j.literal('jtcsv')]);
+  }
   return root.toSource({ quote: 'single', reuseWhitespace: true });
 };
 

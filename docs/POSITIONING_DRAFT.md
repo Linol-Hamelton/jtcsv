@@ -1,5 +1,11 @@
 # Positioning draft — wedge lock for 3.3.0 / marketing rollout
 
+> **Historical draft — not current positioning.** The "half the bytes" wedge and
+> "Zero runtime dependencies" claims below are withdrawn; they compared gzip with
+> minified bytes and described the whole install inaccurately. Use
+> [`POSITIONING.md`](/POSITIONING), [`BENCHMARKS.md`](/BENCHMARKS) and the README
+> for current, evidence-backed statements.
+>
 > **Status**: DRAFT — locked decision for Phase 1, fleshed out in Phase 4
 > (week 11 hero rewrite). Source for `docs/POSITIONING.md` (final).
 

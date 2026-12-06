@@ -21,28 +21,34 @@ function validateInput(data: any[], options: JsonToCsvOptions): boolean {
   }
   
   // Validate options
-  if (options && typeof options !== 'object') {
+  if (!options || typeof options !== 'object' || Array.isArray(options)) {
     throw new ConfigurationError('Options must be an object');
   }
   
   // Validate delimiter
-  if (options?.delimiter && typeof options.delimiter !== 'string') {
+  if (options.delimiter !== undefined && typeof options.delimiter !== 'string') {
     throw new ConfigurationError('Delimiter must be a string');
   }
   
-  if (options?.delimiter && options.delimiter.length !== 1) {
+  if (options.delimiter !== undefined && (options.delimiter.length !== 1 || /["\r\n]/.test(options.delimiter))) {
     throw new ConfigurationError('Delimiter must be a single character');
   }
   
   // Validate renameMap
-  if (options?.renameMap && typeof options.renameMap !== 'object') {
-    throw new ConfigurationError('renameMap must be an object');
+  for (const name of ['renameMap', 'template'] as const) {
+    const value = options[name];
+    if (value !== undefined && (!value || typeof value !== 'object' || Array.isArray(value))) {
+      throw new ConfigurationError(`${name} must be an object`);
+    }
+  }
+  if (options.renameMap && Object.values(options.renameMap).some(value => typeof value !== 'string')) {
+    throw new ConfigurationError('renameMap values must be strings');
   }
   
   // Validate maxRecords
   if (options && options.maxRecords !== undefined) {
-    if (typeof options.maxRecords !== 'number' || options.maxRecords <= 0) {
-      throw new ConfigurationError('maxRecords must be a positive number');
+    if (options.maxRecords !== Infinity && (!Number.isSafeInteger(options.maxRecords) || options.maxRecords <= 0)) {
+      throw new ConfigurationError('maxRecords must be a positive safe integer or Infinity');
     }
   }
   
@@ -59,6 +65,32 @@ function validateInput(data: any[], options: JsonToCsvOptions): boolean {
   if (options?.normalizeQuotes !== undefined && typeof options.normalizeQuotes !== 'boolean') {
     throw new ConfigurationError('normalizeQuotes must be a boolean');
   }
+
+  if (options.includeHeaders !== undefined && typeof options.includeHeaders !== 'boolean') {
+    throw new ConfigurationError('includeHeaders must be a boolean');
+  }
+  for (const name of ['memoryLimit', 'memoryWarningThreshold'] as const) {
+    const value = options[name];
+    if (value !== undefined && (typeof value !== 'number' || Number.isNaN(value) || value <= 0)) {
+      throw new ConfigurationError(`${name} must be a positive number or Infinity`);
+    }
+  }
+  const unsupportedDefaults = {
+    flatten: false,
+    flattenSeparator: '.',
+    flattenMaxDepth: 3
+  };
+  for (const name of Object.keys(unsupportedDefaults) as (keyof typeof unsupportedDefaults)[]) {
+    if (options[name] !== undefined && options[name] !== unsupportedDefaults[name]) {
+      throw new ConfigurationError(`${name} is not supported in browser JSON to CSV conversion`);
+    }
+  }
+  if (options.schema !== undefined && options.schema !== null) {
+    throw new ConfigurationError('schema is not supported in browser JSON to CSV conversion');
+  }
+  if (options.arrayHandling !== undefined && options.arrayHandling !== 'stringify' && options.arrayHandling !== 'join') {
+    throw new ConfigurationError('arrayHandling must be stringify or join in browser JSON to CSV conversion');
+  }
   
   return true;
 }
@@ -67,12 +99,12 @@ function validateInput(data: any[], options: JsonToCsvOptions): boolean {
  * Экранирование CSV значений для предотвращения инъекций
  * @private
  */
-function escapeCsvValue(value: string, preventInjection: boolean = true): string {
+function escapeCsvValue(value: any, preventInjection: boolean, delimiter: string): string {
   if (value === null || value === undefined) {
     return '';
   }
   
-  const str = String(value);
+  let str = String(value);
   const isPotentialFormula = (input: string): boolean => {
     let idx = 0;
     while (idx < input.length) {
@@ -103,11 +135,11 @@ function escapeCsvValue(value: string, preventInjection: boolean = true): string
   
   // Экранирование формул для предотвращения CSV инъекций
   if (preventInjection && isPotentialFormula(str)) {
-    return "'" + str;
+    str = "'" + str;
   }
   
   // Экранирование кавычек и переносов строк
-  if (str.includes('"') || str.includes('\n') || str.includes('\r') || str.includes(',')) {
+  if (str.includes('"') || str.includes('\n') || str.includes('\r') || str.includes(delimiter)) {
     return '"' + str.replace(/"/g, '""') + '"';
   }
   
@@ -159,8 +191,8 @@ function normalizeValueForCsv(value: any, key: string | undefined, normalizeQuot
  * Извлечение всех уникальных ключей из массива объектов
  * @private
  */
-function extractAllKeys(data: any[]): string[] {
-  const keys = new Set<string>();
+function extractAllKeys(data: any[], template: Record<string, any> = {}): string[] {
+  const keys = new Set<string>(Object.keys(template));
   
   for (const item of data) {
     if (item && typeof item === 'object') {
@@ -169,6 +201,38 @@ function extractAllKeys(data: any[]): string[] {
   }
   
   return Array.from(keys);
+}
+
+function serializeRow(item: any, keys: string[], options: JsonToCsvOptions): string {
+  const delimiter = options.delimiter || ',';
+  return keys.map(key => {
+    let value = item != null && Object.prototype.hasOwnProperty.call(item, key) ? item[key] : undefined;
+    if (Array.isArray(value)) {
+      value = options.arrayHandling === 'join' ? value.join(', ') : JSON.stringify(value);
+    }
+    const normalized = normalizeValueForCsv(value, key, options.normalizeQuotes !== false);
+    return escapeCsvValue(normalized, options.preventCsvInjection !== false, delimiter);
+  }).join(delimiter);
+}
+
+function serializeHeaders(keys: string[], options: JsonToCsvOptions): string {
+  return keys.map(key => {
+    const header = options.renameMap && Object.prototype.hasOwnProperty.call(options.renameMap, key)
+      ? options.renameMap[key] : key;
+    return escapeCsvValue(header, options.preventCsvInjection !== false, options.delimiter || ',');
+  }).join(options.delimiter || ',');
+}
+
+function checkMemoryLimit(count: number, options: JsonToCsvOptions): void {
+  const limit = options.memoryLimit ?? 5000000;
+  if (count > limit) {
+    throw new LimitError(`Data size exceeds memory safety limit of ${limit} records`, limit, count);
+  }
+}
+
+function warnMemorySize(count: number, options: JsonToCsvOptions): void {
+  console.warn(`Warning: Large browser JSON to CSV conversion detected (${count} records). ` +
+    `memoryWarningThreshold is ${options.memoryWarningThreshold ?? 1000000}.`);
 }
 
 /**
@@ -187,41 +251,31 @@ export function jsonToCsv(data: any[], options: JsonToCsvOptions = {}): string {
     }
     
     // Настройки по умолчанию
-    const delimiter = options.delimiter || ',';
     const includeHeaders = options.includeHeaders !== false;
-    const maxRecords = options.maxRecords || data.length;
-    const preventInjection = options.preventCsvInjection !== false;
     const rfc4180Compliant = options.rfc4180Compliant !== false;
-    const normalizeQuotes = options.normalizeQuotes !== false;
-    
-    // Ограничение количества записей
-    const limitedData = data.slice(0, maxRecords);
+
+    checkMemoryLimit(data.length, options);
+    if (data.length > (options.memoryWarningThreshold ?? 1000000)) {
+      warnMemorySize(data.length, options);
+    }
+
+    // Browser compatibility: maxRecords truncates; Node.js batch conversion throws instead.
+    const limitedData = data.slice(0, options.maxRecords ?? data.length);
     
     // Извлечение всех ключей
-    const allKeys = extractAllKeys(limitedData);
-    
-    // Применение renameMap если есть
-    const renameMap = options.renameMap || {};
-    const finalKeys = allKeys.map(key => renameMap[key] || key);
+    const allKeys = extractAllKeys(limitedData, options.template);
     
     // Создание CSV строки
     const lines: string[] = [];
     
     // Заголовки
     if (includeHeaders) {
-      const headerLine = finalKeys.map(key => escapeCsvValue(key, preventInjection)).join(delimiter);
-      lines.push(headerLine);
+      lines.push(serializeHeaders(allKeys, options));
     }
     
     // Данные
     for (const item of limitedData) {
-      const rowValues = allKeys.map(key => {
-        const value = item?.[key];
-        const normalized = normalizeValueForCsv(value, key, normalizeQuotes);
-        return escapeCsvValue(normalized, preventInjection);
-      });
-      
-      lines.push(rowValues.join(delimiter));
+      lines.push(serializeRow(item, allKeys, options));
     }
     
     // RFC 4180 compliance: CRLF line endings
@@ -247,48 +301,53 @@ export async function jsonToCsvAsync(data: any[], options: JsonToCsvOptions = {}
  * @param options - Опции конвертации
  * @returns AsyncIterator с CSV чанками
  */
-export async function* jsonToCsvIterator(data: any[] | AsyncIterable<any>, options: JsonToCsvOptions = {}): AsyncGenerator<string> {
+export async function* jsonToCsvIterator(data: any[] | Iterable<any> | AsyncIterable<any>, options: JsonToCsvOptions = {}): AsyncGenerator<string> {
   validateInput(Array.isArray(data) ? data : [], options);
-  
-  const delimiter = options.delimiter || ',';
-  const includeHeaders = options.includeHeaders !== false;
-  const preventInjection = options.preventCsvInjection !== false;
-  const rfc4180Compliant = options.rfc4180Compliant !== false;
-  const normalizeQuotes = options.normalizeQuotes !== false;
-  
-  let isFirstChunk = true;
-  let allKeys: string[] = [];
-  let renameMap: Record<string, string> = {};
-  
-  // Если данные - массив, обрабатываем как массив
+  const newline = options.rfc4180Compliant !== false ? '\r\n' : '\n';
+  let keys: string[] | undefined;
+  let rows = data;
+  let warned = false;
+
   if (Array.isArray(data)) {
-    if (data.length === 0) {
+    checkMemoryLimit(data.length, options);
+    if (data.length > (options.memoryWarningThreshold ?? 1000000)) {
+      warnMemorySize(data.length, options);
+      warned = true;
+    }
+    rows = data.slice(0, options.maxRecords ?? data.length);
+    keys = extractAllKeys(rows as any[], options.template);
+  } else if (!data || typeof data === 'string' ||
+    (typeof (data as AsyncIterable<any>)[Symbol.asyncIterator] !== 'function' &&
+      typeof (data as Iterable<any>)[Symbol.iterator] !== 'function')) {
+    throw new ValidationError('Input data must be an array or iterable of records');
+  }
+
+  let count = 0;
+  let keySet: Set<string> | undefined;
+  for await (const item of rows) {
+    count++;
+    checkMemoryLimit(count, options);
+    if (!warned && count > (options.memoryWarningThreshold ?? 1000000)) {
+      warnMemorySize(count, options);
+      warned = true;
+    }
+    if (count === 1) {
+      keys = keys ?? extractAllKeys([item], options.template);
+      keySet = new Set(keys);
+      if (options.includeHeaders !== false) {
+        yield serializeHeaders(keys, options) + newline;
+      }
+    } else if (!Array.isArray(data) && item && typeof item === 'object') {
+      const extraKeys = Object.keys(item).filter(key => !keySet!.has(key));
+      if (extraKeys.length > 0) {
+        throw new ConfigurationError(`Iterable record contains columns outside the fixed schema: ${extraKeys.join(', ')}. ` +
+          'Use an array for global column discovery or declare columns with template.');
+      }
+    }
+    yield serializeRow(item, keys!, options) + newline;
+    if (count >= (options.maxRecords ?? Infinity)) {
       return;
     }
-    
-    allKeys = extractAllKeys(data);
-    renameMap = options.renameMap || {};
-    const finalKeys = allKeys.map(key => renameMap[key] || key);
-    
-    // Заголовки
-    if (includeHeaders) {
-      const headerLine = finalKeys.map(key => escapeCsvValue(key, preventInjection)).join(delimiter);
-      yield headerLine + (rfc4180Compliant ? '\r\n' : '\n');
-    }
-    
-    // Данные
-    for (const item of data) {
-      const rowValues = allKeys.map(key => {
-        const value = item?.[key];
-        const normalized = normalizeValueForCsv(value, key, normalizeQuotes);
-        return escapeCsvValue(normalized, preventInjection);
-      });
-      
-      yield rowValues.join(delimiter) + (rfc4180Compliant ? '\r\n' : '\n');
-    }
-  } else {
-    // Для async итератора нужна другая логика
-    throw new ValidationError('Async iterators not yet implemented in browser version');
   }
 }
 

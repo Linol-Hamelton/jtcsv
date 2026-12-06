@@ -1,0 +1,4 @@
+packages/jtcsv-exceljs/lib/** -text
+packages/jtcsv-exceljs/excel.js -text
+packages/jtcsv-exceljs/index.d.ts -text
+packages/jtcsv-exceljs/LICENSE -text

@@ -1,28 +1,40 @@
 # jtcsv-excel
 
-> Excel <-> JSON / CSV adapter for [jtcsv](https://www.npmjs.com/package/jtcsv). Powered by [exceljs](https://www.npmjs.com/package/exceljs).
+> Excel <-> JSON / CSV adapter for [jtcsv](https://www.npmjs.com/package/jtcsv). Uses the source-provenanced `jtcsv-exceljs` Node security backport.
 
 [![npm version](https://img.shields.io/npm/v/jtcsv-excel.svg)](https://www.npmjs.com/package/jtcsv-excel)
 [![license](https://img.shields.io/badge/license-MIT-blue.svg)](./LICENSE)
-[![peer](https://img.shields.io/badge/peer-jtcsv%20%5E3.2.0%20%7C%7C%20%5E4.0.0-orange.svg)](https://www.npmjs.com/package/jtcsv)
-[![provenance](https://img.shields.io/badge/provenance-signed-success.svg)](https://docs.npmjs.com/generating-provenance-statements)
+[![peer](https://img.shields.io/badge/peer-jtcsv%20%5E6.0.0-orange.svg)](https://www.npmjs.com/package/jtcsv)
 
 ## Why
 
-jtcsv ships JSON <-> CSV in the core. xlsx is heavy and binary, so it lives in a separate package. `jtcsv-excel` wires `exceljs` to the jtcsv pipeline so callers can round-trip Excel without leaving the jtcsv mental model.
+jtcsv ships JSON <-> CSV in the core. XLSX is heavy and binary, so it lives in a separate package. The local security backport retains ExcelJS 4.4.0's Node workbook, CSV and streaming API without shipping stale upstream bundles, UUID8 or Archiver's vulnerable glob chain. It is not an upstream ExcelJS release; source, MIT license, upstream commit and explicit patch hashes ship with the backport. The Node 18.17 minimum remains unchanged.
 
 ## Install
 
 ```bash
-npm install jtcsv-excel jtcsv exceljs
+npm install jtcsv-excel jtcsv
 ```
 
-Note: `jtcsv` and `exceljs` are peer dependencies — they MUST be installed by the host application. This keeps the published tarball small.
+`jtcsv` is the peer dependency. The adapter now has a direct exact dependency on
+`jtcsv-exceljs`, so fresh consumers cannot silently auto-install vulnerable official
+ExcelJS. Use `JtcsvExcel.ExcelJS` for raw workbook/streaming classes. An application's
+independent `require('exceljs')` is a different module: do not rely on constructor
+identity with it. Old `exceljs/dist/*` browser bundles are not supplied by this
+Node-only backport. Registry availability/provenance must be verified after an
+explicit release; the local implementation does not imply it is published.
+
+Supported streaming ZIP options include `forceZip64`, `forceLocalTime`,
+`forceDosTimestamp`, `store`, `comment`, stream watermarks and `zlib.level`
+(-1 through9). Arbitrary `zlib.strategy`/dictionary/memory controls and unknown
+options reject explicitly instead of being silently ignored. Large archives
+use automatic ZIP64 when required. Workbook protection retains upstream
+SHA-512 hashing; encryption of XLSX content is not implied by sheet protection.
 
 ## Quick start
 
 ```ts
-import { JtcsvExcel } from 'jtcsv-excel';
+import JtcsvExcel from 'jtcsv-excel';
 
 // Excel -> JSON
 const rows = await JtcsvExcel.fromExcel('./data.xlsx');
@@ -45,7 +57,7 @@ static fromExcel(input: string | Buffer, options?: ExcelToJsonOptions): Promise<
 Reads an Excel workbook from a file path or `Buffer` and returns the rows of the selected sheet as an array of objects. Header detection, sheet selection, and per-column value transforms are configurable via `options`.
 
 ```ts
-import { JtcsvExcel } from 'jtcsv-excel';
+import JtcsvExcel from 'jtcsv-excel';
 
 const rows = await JtcsvExcel.fromExcel('./report.xlsx', {
   sheetName: 'Q2',

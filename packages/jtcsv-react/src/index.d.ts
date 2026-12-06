@@ -3,6 +3,43 @@
  */
 
 import * as React from 'react';
+import type {
+  CsvImportSource,
+  CsvImportStreamOptions,
+  CsvImportReport,
+  CsvImportProgress,
+} from 'jtcsv/import/stream';
+
+export type {
+  CsvImportSource,
+  CsvImportStreamOptions,
+  CsvImportReport,
+  CsvImportProgress,
+} from 'jtcsv/import/stream';
+
+export interface UseCsvImportOptions extends CsvImportStreamOptions {
+  onComplete?: (report: CsvImportReport) => void | Promise<void>;
+  onError?: (error: Error) => void | Promise<void>;
+}
+
+export type CsvImportStatus = 'idle' | 'inspecting' | 'complete' | 'cancelled' | 'error';
+
+export interface UseCsvImportReturn {
+  inspect: (source: CsvImportSource, overrides?: CsvImportStreamOptions) => Promise<CsvImportReport | null>;
+  cancel: () => void;
+  reset: () => void;
+  report: CsvImportReport | null;
+  progress: CsvImportProgress | null;
+  error: Error | null;
+  status: CsvImportStatus;
+  isInspecting: boolean;
+}
+
+/**
+ * Options and callbacks are snapshotted from the latest render on each inspect.
+ * Cancellation returns null; onError rejections propagate while still current.
+ */
+export function useCsvImport(options?: UseCsvImportOptions): UseCsvImportReturn;
 
 export interface UseCsvUploadOptions {
   parseOptions?: any;

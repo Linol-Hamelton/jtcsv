@@ -1,5 +1,5 @@
 # Recipe 08: React Hook Form integration
-Current version: 3.1.0
+Prepared for jtcsv 6.0 (check npm before installing)
 
 ## Goal
 Import CSV data into a React Hook Form workflow.

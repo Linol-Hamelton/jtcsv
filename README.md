@@ -1,19 +1,26 @@
 <p align="center">
-  <img src="docs/public/logo-wordmark.svg" alt="jtcsv" width="360" />
+  <img src="https://raw.githubusercontent.com/Linol-Hamelton/jtcsv/main/docs/public/logo-wordmark.svg" alt="jtcsv" width="360" />
 </p>
 
 # jtcsv — JSON ↔ CSV toolkit for Node.js and browser
 
 [![npm version](https://img.shields.io/npm/v/jtcsv)](https://www.npmjs.com/package/jtcsv)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![Zero-Deps Core](https://img.shields.io/badge/core-zero%20deps-brightgreen.svg)](https://www.npmjs.com/package/jtcsv)
-[![Bundle Size](https://img.shields.io/badge/jtcsv%2Fcsv-~18%20KB%20gz-blue.svg)](#bundle-size)
-[![Bench](https://img.shields.io/badge/bench-fastest%20vs%20papaparse%20%E2%80%A2%20csv--parse%20%E2%80%A2%20fast--csv-success.svg)](#performance)
+[![Core Dependencies](https://img.shields.io/badge/core-no%20mandatory%20third--party%20runtime%20deps-brightgreen.svg)](https://www.npmjs.com/package/jtcsv)
+[![Measured Sizes](https://img.shields.io/badge/bundles-measured-blue.svg)](#subpath-imports-tree-shaking)
+[![Checked Benchmarks](https://img.shields.io/badge/benchmarks-checked%20outputs-blue.svg)](https://github.com/Linol-Hamelton/jtcsv/blob/main/docs/BENCHMARKS.md)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/Linol-Hamelton/jtcsv/badge)](https://scorecard.dev/viewer/?uri=github.com/Linol-Hamelton/jtcsv)
 [![TypeScript strict](https://img.shields.io/badge/TypeScript-strict%20clean-3178c6.svg)](https://github.com/Linol-Hamelton/jtcsv/blob/main/.strict-baseline.json)
-[![Coverage](https://img.shields.io/badge/coverage-67%25-orange.svg)](https://github.com/Linol-Hamelton/jtcsv/blob/main/CHANGELOG.md#testing)
+[![Coverage](https://img.shields.io/badge/coverage-scope%20documented-blue.svg)](https://github.com/Linol-Hamelton/jtcsv/blob/main/audit.md)
 
-**JSON ↔ CSV in Node and the browser. Streaming. Tree-shakable. ~18 KB gz core. Zero runtime deps in core.**
+**JSON ↔ CSV in Node and the browser, checked import diagnostics and incremental inspection. No mandatory third-party runtime dependencies in core.**
+
+Documentation: **https://jtcsv.online** · npm: **https://www.npmjs.com/package/jtcsv**
+
+This source is prepared for **6.0.0**, not yet published. Read the
+
+[6.0 upgrade notes](CHANGELOG.md#600) before upgrading from 5.x. Registry badges
+show published versions; they do not prove this local candidate is available.
 
 ```bash
 npm install jtcsv
@@ -27,37 +34,27 @@ const rows = csvToJson(csv, { parseNumbers: true });
 // rows: [{ id: 1, name: 'Alice' }, { id: 2, name: 'Bob' }]
 ```
 
-That's the whole API in 4 lines. Read on for streaming, NDJSON/TSV,
+That's a minimal conversion example. Read on for streaming, NDJSON/TSV,
 worker threads, framework adapters, and the full subpath layout.
 
 ## Why jtcsv
 
-| | jtcsv | papaparse | csv-parse | fast-csv |
-|---|:---:|:---:|:---:|:---:|
-| Speed (1M rows, fastPath) | **1.00×** | 2.06× | 3.55× | 4.14× |
-| Bundle (gz, parser only)  | **~18 KB** | ~9 KB     | ~14 KB    | ~30 KB    |
-| TypeScript types          | ✅ first-class | DT only | ✅ | DT only |
-| CSV-injection guard by default | ✅ | — | — | — |
-| Web Workers (browser)     | ✅ subpath | — | — | — |
-| Worker threads (Node)     | ✅ opt-in  | — | — | — |
-| Streaming                 | ✅ Transform + iterator | ✅ step | ✅ Transform | ✅ Transform |
-| NDJSON / TSV first-class  | ✅ | — | — | — |
-| Subpath imports           | ✅ 10 entries | — | — | — |
+- Check a CSV before accepting it: required effective columns, raw preview and
+  bounded diagnostics without silently overwriting duplicate headers.
+- Inspect File/Blob, Web Stream or Node input incrementally with cancellation,
+  awaited progress and bounded retained preview. The preview is not a full import.
+- Convert and export through Node/browser APIs, Node Transform streams, optional
+  workers, NDJSON/TSV and a CLI with transactional file output.
+- Spreadsheet formula protection is enabled on CSV writers. Parsing input is not
+  a sanitizer or application authorization boundary.
+- Use typed React/Vue workflows that cancel obsolete work and suppress stale
+  results after replacement or disposal.
 
-Bundle column is gzipped parser-only (mzr methodology). The wedge claim
-"half the bytes vs papaparse" is measured against papaparse minified
-(~35 KB) per docs/POSITIONING.md.
-
-Speed is given as a ratio, not milliseconds: absolute timings say more
-about the machine than the parser. These are from a GitHub-hosted
-`ubuntu-latest` runner, median of 5 — 1232 ms for jtcsv on the fastPath
-against 2532 ms for papaparse. The ordering holds across all three
-workloads the bench runs (10 K / 100 K / 1 M rows).
-
-Reproduce it yourself: `npm run benchmark:vs`. CI re-runs it on every push
-to main and on PRs touching the parser, publishes the full table with
-absolute numbers to the workflow run summary, and comments on a PR when
-any parser slows by more than 25 %.
+No universal speed or bundle-size superiority is claimed. Competitor benchmarks
+validate equivalent outputs and isolate processes; quoted data and enabled
+validation can choose different paths. See [methodology and limitations](docs/BENCHMARKS.md)
+and run `npm run benchmark:vs` on the intended deployment hardware. Compare gzip
+with gzip and include transitive modules before making a transfer-size claim.
 
 ## Subpath imports (tree-shaking)
 
@@ -66,16 +63,22 @@ entry point, so bundlers ship just the code you use.
 
 | Import path           | Use case                              | Cost (gz, with deps) |
 |-----------------------|---------------------------------------|---------------------:|
-| `jtcsv/csv`           | CSV → JSON parse                      | **18.1 KB**          |
-| `jtcsv/json`          | JSON → CSV serialize                  | 8.3 KB               |
-| `jtcsv/streams`       | Node Transform stream helpers          | 11.0 KB              |
-| `jtcsv/ndjson`        | NDJSON parse + emit                   | 3.9 KB               |
-| `jtcsv/tsv`           | TSV parse + emit (uses CSV core)      | 35.7 KB              |
-| `jtcsv/errors`        | error classes only (`instanceof` checks) | 3.7 KB            |
-| `jtcsv` (full barrel) | everything                            | 50.2 KB              |
-| `jtcsv/browser`       | browser-safe full bundle              | 15.3 KB ESM / 16.1 KB UMD |
+| `jtcsv/csv`           | CSV → JSON parse                      | ~22.1 KB             |
+| `jtcsv/json`          | JSON → CSV serialize                  | ~14.9 KB             |
+| `jtcsv/streams`       | Node Transform stream helpers         | ~15.5 KB             |
+| `jtcsv/ndjson`        | NDJSON parse + emit                   | ~2.1 KB              |
+| `jtcsv/tsv`           | TSV parse + emit (uses CSV core)      | ~35.1 KB             |
+| `jtcsv/errors`        | error classes only                    | ~2.7 KB              |
+| `jtcsv/import`        | Universal checked CSV preview         | ~4.6 KB              |
+| `jtcsv/import/stream` | Universal incremental inspection      | ~6.9 KB              |
+| `jtcsv` (full barrel) | Node toolkit                          | ~39.3 KB             |
+| `jtcsv/browser`       | browser-safe full bundle              | ~20.0 KB ESM / ~20.7 KB UMD |
 | `jtcsv/plugins`       | plugin manager                        | — (Node-only)        |
 | `jtcsv/schema`        | schema validator                      | — (Node-only)        |
+
+Approximate local candidate measurements; run `npm run size` for exact current
+artifacts. These are standalone gzip import costs, not consumer-specific
+tree-shaken bundles. Node `/csv` is not a browser-safe entry.
 
 ```js
 // Smallest possible import — just what you need.
@@ -86,11 +89,93 @@ import { createCsvToJsonStream } from 'jtcsv/streams';
 
 ## Quick recipes
 
+The local Excel adapter now uses the separately maintained `jtcsv-exceljs`
+security backport. It retains Node18 workbook/CSV/streaming classes while
+removing the legacy Archiver/UUID dependency chain. Use
+`require('jtcsv-excel').ExcelJS` for the raw engine; an independent official
+`exceljs` import is not the same module. This Node-only engine and its first
+release are not yet published. See [release assurance](./RELEASING.md) and
+the adapter README for compatibility and source-provenance details.
+
 ### Parse a file (Node)
 ```js
 import { readCsvAsJson } from 'jtcsv/csv';
 const rows = await readCsvAsJson('./data.csv', { parseNumbers: true });
 ```
+
+### Validate CSV structure before importing
+```js
+import { csvToJson } from 'jtcsv/browser'; // or 'jtcsv' in Node
+
+const rows = csvToJson(csv, { delimiter: ',', strict: true });
+```
+
+`strict: true` rejects duplicate effective headers (including rename collisions)
+and records with missing or extra fields instead of silently overwriting or
+discarding values. Errors have `code: 'PARSING_ERROR'` and `lineNumber`;
+field-count errors include `expected` / `actual` in Node and in browser
+`error.details`. Strict errors identify the starting physical line of the
+offending CSV record. The default remains permissive for compatibility.
+This checks structure, not application-specific required columns or business rules.
+
+### Inspect an import before accepting it
+```js
+// Same standalone entry in Node and browsers. No DOM, Node built-ins or worker required.
+import { inspectCsv } from 'jtcsv/import';
+
+const report = inspectCsv('id,name\n001,Alice\n002\n003,Carol,extra', {
+  requiredColumns: ['id', 'name'],
+  previewRows: 20,
+  maxErrors: 100
+});
+
+console.log(report.valid);      // false: missing/extra fields reported, not discarded
+console.log(report.errors);     // stable codes, physical line and column
+console.log(report.preview);    // original decoded cells, including malformed row widths
+console.log(report.data);       // valid mapped rows within the bounded preview only
+console.log(report.meta);       // counts, headers and completeness/truncation flags
+```
+
+Inspection does not silently overwrite duplicate headers or guess how to repair
+broken quotes. `renameMap` applies before required-column checks. Syntax errors
+stop safely; ordinary field-count errors can be collected up to `maxErrors`.
+The input is an already-loaded string, not a streaming File API. Preview and
+diagnostic storage are bounded; inspect `meta.complete` before trusting the
+result. `data` is a preview, **not the full import**, even when inspection scans
+the whole string. Default values remain strings: leading-zero identifiers,
+large integers and spreadsheet-protection apostrophes are not normalized away.
+See [CSV import report options](./docs/api/csv.md#inspectcsv-csv-options) for limits.
+
+### Inspect a file or stream incrementally
+```js
+import { inspectCsvStream } from 'jtcsv/import/stream';
+
+const controller = new AbortController();
+const report = await inspectCsvStream(file, { // File/Blob, Web stream or AsyncIterable
+  requiredColumns: ['id', 'name'],
+  previewRows: 20,
+  signal: controller.signal,
+  onProgress: async ({ bytesRead, totalBytes, recordsRead, done }) => {
+    console.log({ bytesRead, totalBytes, recordsRead, done });
+  }
+});
+// controller.abort() cancels an active inspection.
+```
+
+In Node, pass `createReadStream(path)` from `node:fs`. This API reads UTF-8 bytes
+incrementally, handles split characters/quotes/CRLF, and does not call `file.text()`
+or retain the full input. File/Blob slices default to64 KiB; the producer controls
+its own chunk allocation for arbitrary streams. Retained memory depends on one
+record, the configured preview and diagnostics, plus the source's pending chunk.
+`onProgress` is awaited before pulling another chunk. Aborts, source failures,
+invalid UTF-8 and callback failures reject; malformed CSV is returned as a report.
+Generic asynchronous producers must cooperate with cancellation; a pending
+external operation cannot be forcibly interrupted by an async iterator.
+
+The returned `data` is still **a bounded preview, not the complete imported
+dataset**. This additive API does not change older browser helpers that buffer
+their whole input. See [stream inspection](./docs/api/csv.md#inspectcsvstream-source-options)
+for cleanup and progress semantics.
 
 ### Stream a 1 GB file (Node)
 ```js
@@ -121,7 +206,7 @@ for await (const row of csvToJsonIterator(csv, { fastPathMode: 'compact' })) {
 import { csvToJsonAsync } from 'jtcsv';
 
 // Parses across N worker threads when the input is large enough
-// to amortize spawn overhead (~1 MB / 5 K rows). Silent sync fallback
+// to amortize spawn overhead (~1 MB CSV / 20 K JSON rows). Sync fallback
 // otherwise. workerCount: 0 = os.availableParallelism().
 const rows = await csvToJsonAsync(bigCsv, {
   parseNumbers: true,
@@ -129,6 +214,45 @@ const rows = await csvToJsonAsync(bigCsv, {
   workerCount: 4,
 });
 ```
+
+Async batch options are validated even below the worker threshold.
+`onProgress` reports completed JSON records or original CSV UTF-8 bytes;
+sequential fallback reports one completion event after success. Observers may
+return a promise and are awaited. `chunkSize` controls worker task size only
+and rejects with `ConfigurationError` when the selected conversion cannot
+honor it; CSV chunk sizing requires an explicit delimiter or `autoDetect: false`.
+Lazy generator output cannot use completion progress. `stream*Async` keeps
+the streaming serializer/parser contract and
+rejects worker options; use the batch async API for worker parallelism.
+
+### Runtime Option Contracts
+
+Supported non-default options are applied, not silently discarded. Unsupported
+known modes below throw `ConfigurationError`. This is not a promise that every
+option is meaningful on every API, or that arbitrary misspelled JavaScript keys
+are checked. See the TypeScript declarations for each entry point.
+
+| Option / behavior | Node batch / iterator | Node Transform streams | Browser batch / iterator / Web Streams |
+|---|---|---|---|
+| `strict`, header rename, number/boolean parsing | Supported | Supported | Supported |
+| `schema` | Validates normalized, renamed fields before row transforms | Supported | Rejected; use explicit application validation |
+| Row `transform`, `hooks.perRow`, row error recovery | Supported | Supported | Supported by CSV parsing |
+| Whole-input hooks | Supported; iterator buffers when whole-result hooks require it | Rejected | Supported by buffered CSV parsing |
+| Parser `fastPathMode` | Objects, compact, generator output | Objects only | Objects only |
+| Delimiter cache | Supported | Explicit cache settings rejected | Explicit cache settings rejected |
+| Legacy backslash dialect / quote repair | Supported with documented restrictions | Legacy dialect supported | Unsupported non-default modes rejected |
+| JSON `template` / `renameMap` | Supported | First-row schema plus template | Supported |
+| JSON `flatten` / array expansion | Supported | Flatten supported; `expand` rejected | Flatten and `expand` rejected |
+| JSON fields appearing in later records | Global union of columns | Rejected unless template already declares them | Array: union; true iterable: rejected unless template declares them |
+| `maxRows` / `maxRecords` | Hard limit errors | Hard limit errors | CSV: hard limit; JSON: existing truncation behavior retained |
+| In-memory safety limits | Supported | Rejected; use record limits instead | Supported; input CSV still buffered |
+| JSON quote normalization default | `false` | `false` | `true`; set `false` for lossless quoting |
+| JSON output line endings | CRLF by default | LF, including trailing record terminator | Batch/iterator CRLF; Web Stream LF unless explicitly configured |
+
+Older browser File/CSV Web Stream helpers currently buffer input before parsing;
+moving parsing to a worker does not make it bounded-memory streaming. Node
+iterators accept an already-loaded string; use Node Transform streams for
+incremental file input, or `jtcsv/import/stream` for incremental import inspection.
 
 ### Browser
 ```html
@@ -174,6 +298,38 @@ Published and installable today:
 The names are unscoped on purpose: the `@jtcsv` npm scope belongs to an
 unrelated account, so the whole sibling ecosystem ships as `jtcsv-*`.
 
+Current local adapter development adds the headless `useCsvImport` workflow to
+both React and Vue: checked preview/diagnostics, progress, cancel/reset, latest
+operation wins and unmount cleanup. The prepared React/Vue2.0.0 releases require
+core6.0.0 and are not yet published. See the [React recipe](packages/jtcsv-react/README.md#checked-csv-import)
+and [Vue recipe](packages/jtcsv-vue/README.md#usecsvimportoptions).
+The Vue adapter now requires Vue3.5.42 or newer in the 3.x line for its patched
+server renderer; older Vue3.3/3.4 are not a security-supported configuration.
+
+### P1 Assurance
+
+`npm run verify:p1` verifies built artifacts, bounded-memory import/load/abort
+workloads and actual Chromium, Firefox and WebKit workflows. Install development
+dependencies and pinned browser binaries before running it:
+
+```bash
+node node_modules/playwright/cli.js install chromium firefox webkit
+npm run build
+npm run verify:p1
+```
+
+The browser gate checks native File/Blob UTF-8, chunk limits, malformed input,
+timer cancellation, UI timer responsiveness, real workers and mounted React/Vue
+import lifecycles. Missing browsers, console warnings/errors and failed assertions
+are failures, not silent skips. Playwright is a development-only dependency;
+this tooling does not change the core runtime dependency boundary.
+
+The load gate runs built code under a 128 MiB Node heap with generated input,
+retained previews and repeated cancellation cleanup. The larger bounded profile is
+`npm run verify:import:load -- --input-mib=128 --iterations=200`.
+It reports measured memory/CPU/time, not universal throughput claims or an RSS
+ceiling. CI and explicit stable/beta release commands include the new gates.
+
 ### Server adapters — in development, not yet on npm
 
 These live in this repo and are covered by tests, but are **not
@@ -212,16 +368,20 @@ if any deserves a published wrapper.
 
 ## Status
 
-This is a young package (created January 2026) actively pushing toward
-v4.0. Public roadmap is tracked in
-[`JTCSV_perfection_checklist.md`](JTCSV_perfection_checklist.md). Real
-adoption metrics live on the npm and Scorecard badges above — no
-aspirational numbers are quoted in this README.
+The current published npm release is 5.0.0 (4 September 2026). This source and
+the documentation site describe the prepared **6.0.0** candidate, which has not
+been published. Development prioritizes checked imports, lossless conversion and
+reliable package delivery. The evidence and roadmap are tracked in
+[`JTCSV_perfection_checklist.md`](JTCSV_perfection_checklist.md); release
+readiness and remaining external conditions are in
+[`audit.md`](audit.md) and [`RELEASING.md`](RELEASING.md). No aspirational
+adoption or performance numbers are quoted in this README.
+
 
 ## Development
 
 ```bash
-npm install
+npm ci
 npm test                       # full suite
 npm run benchmark:vs:quick     # head-to-head bench (10 K only)
 npm run size                   # bundle-size gate
@@ -230,12 +390,16 @@ npm run tsc:check-strict:count # strict ratchet (regression gate)
 npm run build                  # rollup + tsc declarations
 ```
 
-Releases are managed via [changesets](https://github.com/changesets/changesets):
+Release versions are prepared locally; publishing is a separate authorized step.
+See [RELEASING.md](RELEASING.md) for the six-package dependency order, quality
+gates and npm trusted-publisher requirements. Changesets manages later intents,
+but no automatic publication follows an ordinary push:
 
 ```bash
-npx changeset            # record an intent
-git push                 # → CI opens "Version Packages" PR
-                         #   → merge → CI publishes with --provenance
+npm run build
+npm run prepublishOnly
+npm run verify:p1
+npm run release:prepare  # local tarballs and ordered release-plan.json; never publishes
 ```
 
 Linux validation (Docker):

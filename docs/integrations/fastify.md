@@ -1,5 +1,5 @@
 # Fastify: CSV upload API
-Current version: 3.1.0
+Prepared for jtcsv 6.0 (check npm before installing)
 
 ## Problem
 Accept CSV uploads in Fastify and return parsed JSON or NDJSON.

@@ -1,11 +1,12 @@
 {
   "name": "jtcsv-react",
-  "version": "1.0.0",
-  "description": "React hooks and components for jtcsv. useCsvUpload, useCsvParse, <CsvDropZone> over the jtcsv/browser surface.",
+  "version": "2.0.0",
+  "description": "React checked CSV import with bounded preview, diagnostics, progress and cancellation, plus parsing, upload and export helpers.",
   "main": "src/index.js",
   "types": "src/index.d.ts",
   "type": "commonjs",
   "scripts": {
+    "prepublishOnly": "npm --prefix ../.. run prepublishOnly",
     "test": "jest",
     "test:coverage": "jest --coverage",
     "test:watch": "jest --watch",
@@ -32,12 +33,12 @@
   "bugs": {
     "url": "https://github.com/Linol-Hamelton/jtcsv/issues"
   },
-  "homepage": "https://github.com/Linol-Hamelton/jtcsv/tree/main/packages/jtcsv-react#readme",
+  "homepage": "https://jtcsv.online/",
   "engines": {
     "node": ">=18.17"
   },
   "peerDependencies": {
-    "jtcsv": "^5.0.0",
+    "jtcsv": "^6.0.0",
     "react": "^18 || ^19",
     "react-dom": "^18 || ^19"
   },

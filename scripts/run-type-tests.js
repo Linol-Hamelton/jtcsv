@@ -32,7 +32,13 @@ function ensurePackage(name, typesPath, mainPath) {
   if (mainPath) {
     pkg.main = mainPath;
   }
-  fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify(pkg, null, 2));
+  const manifest = path.join(dir, 'package.json');
+  const content = JSON.stringify(pkg, null, 2);
+  if (!fs.existsSync(manifest) || fs.readFileSync(manifest, 'utf8') !== content) {
+    const staged = `${manifest}.${process.pid}.tmp`;
+    fs.writeFileSync(staged, content);
+    fs.renameSync(staged, manifest);
+  }
 }
 
 ensurePackage('jtcsv', '../../index.d.ts', '../../dist/index.js');

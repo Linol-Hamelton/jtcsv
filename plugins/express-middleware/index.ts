@@ -294,11 +294,13 @@ export function jtcsvExpressMiddleware(options: JtcsvExpressMiddlewareOptions = 
         } else if (inputFormat === 'csv' && outputFormat === 'json') {
           const csvData = typeof inputData === 'string' ? inputData : String(inputData);
           stats.inputSize = Buffer.byteLength(csvData);
+          // Spreadsheet protection applies to exports, not parsing.
+          const { preventCsvInjection: _exportProtection, ...parseOptions } = mergedConversionOptions;
           
           if (useAsync) {
-            result = await csvToJsonAsync(csvData, mergedConversionOptions);
+            result = await csvToJsonAsync(csvData, parseOptions);
           } else {
-            result = csvToJson(csvData, mergedConversionOptions);
+            result = csvToJson(csvData, parseOptions);
           }
           stats.outputSize = Buffer.byteLength(JSON.stringify(result));
           

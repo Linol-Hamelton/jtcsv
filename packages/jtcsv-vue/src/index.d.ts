@@ -6,7 +6,9 @@
  * @version 0.1.0
  */
 
-import type { App, Plugin, InjectionKey, Ref, Directive } from 'vue';
+import type { App, Plugin, InjectionKey, Ref, ComputedRef, Directive } from 'vue';
+import type { CsvImportSource, CsvImportStreamOptions, CsvImportReport, CsvImportProgress } from 'jtcsv/import/stream';
+export type { CsvImportSource, CsvImportStreamOptions, CsvImportReport, CsvImportProgress } from 'jtcsv/import/stream';
 
 export type CsvToJsonOptions = Record<string, any>;
 export type JsonToCsvOptions = Record<string, any>;
@@ -67,6 +69,27 @@ export interface UseCsvUploadReturn {
 }
 
 export function useCsvUpload(opts?: UseCsvUploadOptions): UseCsvUploadReturn;
+
+export type CsvImportStatus = 'idle' | 'inspecting' | 'complete' | 'cancelled' | 'error';
+
+export interface UseCsvImportOptions extends CsvImportStreamOptions {
+  onComplete?: (_report: CsvImportReport) => void | Promise<void>;
+  onError?: (_error: Error) => void | Promise<void>;
+}
+
+export interface UseCsvImportReturn {
+  inspect: (_source: CsvImportSource, _overrides?: CsvImportStreamOptions) => Promise<CsvImportReport | null>;
+  cancel: () => void;
+  reset: () => void;
+  report: Ref<CsvImportReport | null>;
+  progress: Ref<CsvImportProgress | null>;
+  error: Ref<Error | null>;
+  status: Ref<CsvImportStatus>;
+  isInspecting: ComputedRef<boolean>;
+}
+
+/** Options are shallow-snapshotted per call, without ref/getter unwrapping. */
+export function useCsvImport(options?: UseCsvImportOptions): UseCsvImportReturn;
 
 export function useCsvDownload(): {
   downloadCsv: (data: any[], filename?: string, options?: JsonToCsvOptions) => void;

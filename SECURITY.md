@@ -4,14 +4,15 @@
 
 | Version | Status |
 | ------- | ------ |
-| 3.x     | ✅ Active — bug + security fixes |
-| 2.x     | ⚠️ Security-fix only (until 2026-12-31) |
-| 1.x     | ❌ End of life |
-| 0.x     | ❌ End of life |
+| 6.0.0   | Prepared local release candidate; not yet published |
+| 5.x     | Current published core line; use the latest reviewed compatible release |
+| 4.x and earlier | Not covered by the current validation matrix; no maintained backport promise |
 
-`jtcsv` follows semantic versioning. Security fixes are released as patch
-versions on the active line; coordinated disclosures are tagged
-`security/<advisory-id>` and listed on the GitHub Security tab.
+Security fixes should preserve compatibility where feasible, but a change that
+narrows supported peers or removes unsafe behavior may require a migration and
+appropriate version decision. Current local source contains unreleased fixes
+and prepared6.0.0 versions: tests of this tree do not certify the
+already published5.0.0 artifact. See `CHANGELOG.md` and `RELEASING.md`.
 
 ## Reporting a vulnerability
 
@@ -21,8 +22,8 @@ We accept reports through three channels, in order of preference:
 
 1. **GitHub Private Vulnerability Reporting** — preferred.
    [Open a draft advisory](https://github.com/Linol-Hamelton/jtcsv/security/advisories/new).
-   This creates a private, end-to-end-encrypted thread with the
-   maintainer and survives email churn.
+   This creates a private report for the maintainer; access and transport are
+   governed by GitHub. It is not described here as end-to-end encryption.
 
 2. **Email** — `feldhausthorsen@gmail.com`. Subject must start with
    `[jtcsv-security]`. Encrypted email (PGP) is welcome but not required;
@@ -64,21 +65,23 @@ unless you ask to remain anonymous.
 
 ## Built-in security defaults
 
-`jtcsv`'s factory defaults assume the input is untrusted:
+Use the exact API's options and documented limits. The following are safeguards,
+not guarantees that arbitrary input is safe without application policy:
 
 | Default                  | Protects against            |
 | ------------------------ | --------------------------- |
-| `preventCsvInjection: true` | Excel formula execution (`=`, `+`, `-`, `@`-prefix cells with smart whitespace handling) |
-| `validateFilePath` on read/write | Path traversal (`../`), UNC paths, non-`.csv`/`.json` extensions |
-| `maxRows` / `maxRecords` opt-in | Memory exhaustion via large input |
-| `normalizeQuotes: true` (write) | Smart-quote / backtick / single-quote injection that breaks downstream parsers |
-| `rfc4180Compliant: true` (write) | Non-standard escaping causing data corruption when re-read |
-| Granular error classes (no input echo by default) | Information leakage through error messages |
-| Zero runtime dependencies | Transitive supply-chain attacks |
+| CSV writer `preventCsvInjection: true` | Neutralizes recognized formula prefixes in spreadsheet-bound exports; not incoming-data sanitization |
+| File-path validation | Rejects known traversal/UNC/extension patterns; does not authorize users or prevent filesystem races/symlinks |
+| Explicit row/record/field/preview/error budgets | Limits applicable work/storage; check support on the selected runtime/API |
+| `strict:true` CSV import | Rejects duplicate effective headers and mismatched field counts; does not validate all business rules |
+| Quoting and dialect controls | Preserves CSV syntax; normalization is optional and is not a security sandbox |
+| Structured error types | Enables explicit recovery; error context may contain sensitive input and must not be logged indiscriminately |
+| Core without mandatory third-party runtime dependencies | Reduces a dependency boundary; does not prove absence of supply-chain or implementation risks |
 
-Override any of these consciously — every flag has a clearly named
-option. See `docs/SECURITY.md` (forthcoming docs site) for a per-flag
-threat-model rationale.
+Node writer quote normalization defaults to false; browser defaults differ.
+Consult the README runtime-options table. Schema patterns in the current local
+source have bounded execution; this is not permission to execute untrusted
+JavaScript transforms/plugins. See `docs/THREAT_MODEL.md` for further boundaries.
 
 ## Threat model boundaries
 
@@ -114,40 +117,54 @@ dev web-server.
 
 When you depend on `jtcsv` in a security-sensitive context:
 
+Verify the installed dependency closure separately from runtime application checks:
+
+```bash
+npm audit --omit=dev
+npm audit signatures
+```
+
+Use a reviewed dependency range/lockfile and validate the actual installed release.
+Registry signatures and verified build provenance are different evidence.
+
 ```js
-// 1. Verify supply-chain integrity at install time.
-//    Run as part of CI; the publish workflow signs with Sigstore.
-$ npm audit signatures jtcsv
+import path from 'node:path';
+import { csvToJson, saveAsCsv } from 'jtcsv';
 
-// 2. Pin to a major version range.
-"dependencies": { "jtcsv": "^3.2.0" }
-
-// 3. Override defaults *only* with intent. The factory defaults assume
-//    a hostile input.
 const data = csvToJson(untrusted, {
-  maxRows: 100_000,            // explicit memory cap
-  preventCsvInjection: true,   // already default; restated to lock it
-  parseNumbers: false,         // strings unless you really want coercion
+  delimiter: ',',
+  strict: true,
+  maxRows: 100_000,             // record budget, not an absolute heap/RSS cap
+  parseNumbers: false,          // preserve identifier semantics
 });
 
-// 4. Save to disk under a directory you own — never reuse the user's
-//    filename without sanitisation, even though saveAsCsv guards
-//    against traversal.
-await saveAsCsv(data, path.join(EXPORTS_DIR, randomId() + '.csv'));
+// EXPORTS_DIR and randomId are application-owned, not user-supplied paths.
+await saveAsCsv(data, path.join(EXPORTS_DIR, randomId() + '.csv'), {
+  preventCsvInjection: true
+});
 ```
+
+For streamed inspection use `jtcsv/import/stream` with appropriate quotas and an
+AbortSignal. Its `data` is only a bounded preview, not the full imported dataset.
+Do not upload user files or add telemetry without explicit consent.
 
 ## Supply chain
 
-- All `npm publish` runs from the official GitHub Actions release
-  workflow include `--provenance` (npm + Sigstore attestation). Verify
-  with `npm audit signatures jtcsv`.
-- Releases are tagged `jtcsv@<version>` and the tag commit matches the
-  published tarball commit.
-- The runtime tree has **zero dependencies**. `optionalDependencies`
-  contains only `glob` (used for batch CLI globbing; absent on browser
-  installs).
-- A Software Bill of Materials (CycloneDX format) is published with
-  each tagged release (in progress — landing with 3.3.0).
+- The workflow requests provenance, but verify actual attestations before
+  claiming it exists. Published5.0.0 had registry signatures but no provenance
+  metadata when checked in December2026.
+- `verify:packages -- --audit` checks actual local tarballs and public peers;
+  post-publish verification compares bytes/paths/modes, not approximate shape.
+  Neither result by itself establishes Sigstore/SLSA build provenance.
+- Core conversion has no mandatory third-party runtime dependencies. The CLI's
+  `tinyglobby` optional dependency installs by default unless omitted.
+- The separate local Excel adapter uses the reviewed `jtcsv-exceljs` backport
+  with its own exact dependencies, MIT source provenance and maintenance duties.
+  The core does not automatically install it. No first publication is implied.
+- Development tooling has a separate audit surface. A zero production audit
+  must not be represented as a clean audit of the entire development monorepo.
+- No per-release SBOM or tag-to-artifact identity is claimed without generated,
+  verified evidence. Keep release logs, hashes and source revision when publishing.
 
 ## Past advisories
 

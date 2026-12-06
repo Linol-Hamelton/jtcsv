@@ -1,16 +1,15 @@
 # JTCSV plugin system
 
-The plugin-enabled API is exported from `jtcsv/plugins` (see `src/index-with-plugins.js`).
+The plugin-enabled API is exported from `jtcsv/plugins` (see `src/index-with-plugins.ts`).
 It wraps the core JSON/CSV functions with hook and middleware support.
 
-## Interactive plugin example
-<iframe
-  src="https://stackblitz.com/github/Linol-Hamelton/jtcsv?embed=1&file=docs/embeds/plugins.js&view=editor"
-  width="100%"
-  height="520"
-  style="border:0;border-radius:12px;overflow:hidden;"
-  title="JTCSV Plugins (StackBlitz)"
-></iframe>
+## Tested Plugin Example
+
+Run `node docs/embeds/plugins.js` after a build. The plugin API is asynchronous
+and separate from the synchronous core API. This complete hook example runs
+in the mandatory examples smoke set.
+
+<<< ./embeds/plugins.js
 
 ## Quick start
 ```javascript
@@ -66,12 +65,19 @@ The default hook names registered by `PluginManager` include:
 ## Optional integrations
 ```javascript
 const { create } = require('jtcsv/plugins');
-const { jtcsvPlugin: excelPlugin } = require('@jtcsv/excel');
+// Excel adapter exports its raw engine through JtcsvExcel.ExcelJS.
+const Excel = require('jtcsv-excel');
+const excelPlugin = Excel.createJtcsvPlugin;
+// Validator is a private workspace, not a public npm package.
 const { jtcsvPlugin: validatorPlugin } = require('@jtcsv/validator');
 
 const jtcsv = create();
 jtcsv.use('excel', excelPlugin());
 jtcsv.use('validator', validatorPlugin());
 ```
+
+`@jtcsv/validator` is private and not an installable public dependency. Use
+`jtcsv/schema` or application validation unless you are working inside this
+repository. The `@jtcsv` npm scope does not belong to this project.
 
 See `plugins/README.md` for framework adapters.

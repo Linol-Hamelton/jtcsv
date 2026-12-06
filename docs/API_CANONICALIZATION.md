@@ -69,3 +69,5 @@ Use these only when maintaining existing code.
 ## Notes
 - Canonical names are used throughout docs to reduce confusion.
 - Aliases are kept for backward compatibility.
+- No alias removal version is currently scheduled. Older references to removal
+  in 4.0 or 5.0 are historical, not permission to remove existing 5.x exports.

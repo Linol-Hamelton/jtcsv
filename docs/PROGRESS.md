@@ -1,6 +1,12 @@
 # Прогресс реализации JTCSV
 
-**Текущая версия**: 3.1.1 (готовится 3.2.0)
+> **Исторический снимок (май 2026).** Не является текущим статусом продукта.
+> Актуальные версии, проверки и ограничения: [`audit.md`](https://github.com/Linol-Hamelton/jtcsv/blob/main/audit.md),
+> [`JTCSV_perfection_checklist.md`](https://github.com/Linol-Hamelton/jtcsv/blob/main/JTCSV_perfection_checklist.md)
+> и [`RELEASING.md`](https://github.com/Linol-Hamelton/jtcsv/blob/main/RELEASING.md).
+> Указанные ниже метрики и версии оставлены только как история.
+
+**Текущая версия (на момент снимка)**: 3.1.1 (готовится 3.2.0)
 **Дата обновления**: 4 мая 2026
 **Статус**: Активное развитие
 

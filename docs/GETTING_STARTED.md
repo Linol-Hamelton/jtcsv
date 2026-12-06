@@ -1,61 +1,110 @@
-# Getting Started (5 mins)
+# Getting Started (5 minutes)
 
-This guide gives you copy-paste examples for the most common JTCSV use cases.
+These examples target the prepared **6.0.0** release. The published core was
+5.0.0 when this page was built; check npm and the
+[6.0 changelog](https://github.com/Linol-Hamelton/jtcsv/blob/main/CHANGELOG.md)
+before upgrading. Node 18.17 or newer is required.
 
 ## Step 1: Install
+
 ```bash
 npm install jtcsv
 ```
 
-## Step 2: Choose your use case
-- I have CSV and want JSON -> `csvToJson()`
-- I have JSON and want CSV -> `jsonToCsv()`
-- I have a large CSV file in Node.js -> `createCsvFileToJsonStream()`
-- I am in a browser with file upload -> `parseCsvFile()`
-- I have custom delimiters (TSV) -> `delimiter: "\t"`
+Core conversion has no mandatory third-party runtime dependencies. The CLI's
+optional globbing dependency installs by default unless you omit optional deps.
+
+## Step 2: Choose the data contract first
+
+| Task | API |
+|---|---|
+| Check an uploaded CSV before importing | `inspectCsv` / `inspectCsvStream` |
+| Parse a loaded CSV string into complete rows | `csvToJson` |
+| Serialize rows to a CSV string | `jsonToCsv` |
+| Convert a Node file incrementally | `createCsvFileToJsonStream` |
+| Inspect a browser File without loading it all | `inspectCsvStream` |
+| Legacy browser whole-file parsing | `parseCsvFile` |
+
+`inspectCsv` returns a **bounded preview**, not the complete imported dataset.
+Choose an explicit full parsing/import path after validating the structure.
 
 ## Step 3: Copy-paste examples
 
-### 1) CSV -> JSON (string)
+### 1) Check CSV structure and preview
+
 ```javascript
-const { csvToJson } = require('jtcsv');
+import { inspectCsv } from 'jtcsv/import';
 
-const csv = 'id,name\n1,Jane\n2,John';
-const rows = csvToJson(csv, { delimiter: ',' });
+const report = inspectCsv('id,name\n001,Jane\n002', {
+  requiredColumns: ['id', 'name'],
+  previewRows: 20
+});
 
-console.log(rows);
+console.log(report.valid);   // false: the last row has a missing field
+console.log(report.errors);  // stable codes with physical line/column
+console.log(report.preview); // original decoded cells, including malformed rows
+console.log(report.data);    // valid mapped rows within the bounded preview
 ```
 
-### 2) JSON -> CSV (string)
+`report.meta.complete` distinguishes a full scan from a stop on a row/error/size
+budget. Leading-zero identifiers remain strings unless safe coercion is explicitly
+enabled.
+
+### 2) Inspect a File or stream incrementally
+
 ```javascript
-const { jsonToCsv } = require('jtcsv');
+import { inspectCsvStream } from 'jtcsv/import/stream';
 
-const data = [
-  { id: 1, name: 'Jane' },
-  { id: 2, name: 'John' }
-];
-
-const csv = jsonToCsv(data, { delimiter: ',', includeHeaders: true });
-console.log(csv);
-```
-
-### 3) Browser file upload
-```javascript
-import { parseCsvFile } from 'jtcsv/browser';
-
-const input = document.querySelector('input[type="file"]');
-input.addEventListener('change', async () => {
-  const file = input.files?.[0];
-  if (!file) return;
-
-  const rows = await parseCsvFile(file, { delimiter: ',' });
-  console.log(rows);
+const controller = new AbortController();
+const report = await inspectCsvStream(file, { // File/Blob, Web stream or AsyncIterable
+  requiredColumns: ['id', 'name'],
+  previewRows: 20,
+  signal: controller.signal,
+  onProgress: async ({ bytesRead, totalBytes, recordsRead, done }) => {
+    console.log({ bytesRead, totalBytes, recordsRead, done });
+  }
 });
 ```
 
-### 4) Large file (Node.js streaming)
+`controller.abort()` cancels an active inspection. UTF-8, quotes and CRLF are
+preserved across chunk boundaries. See
+[stream inspection](/api/csv#inspectcsvstream-source-options) for cleanup and
+producer limitations.
+
+### 3) CSV string to JSON rows
+
 ```javascript
-const { createCsvFileToJsonStream } = require('jtcsv');
+const { csvToJson } = require('jtcsv');
+
+const rows = csvToJson('id,name\n1,Jane\n2,John', {
+  delimiter: ',',
+  parseNumbers: false
+});
+console.log(rows);
+```
+
+Use `strict: true` when duplicate headers or field-count mismatches must reject
+the import instead of following the permissive default.
+
+### 4) JSON rows to CSV
+
+```javascript
+const { jsonToCsv } = require('jtcsv');
+
+const csv = jsonToCsv(
+  [{ id: 1, name: 'Jane' }, { id: 2, name: 'John' }],
+  { delimiter: ',', includeHeaders: true }
+);
+console.log(csv);
+```
+
+CSV writers neutralize recognized spreadsheet formula prefixes by default.
+This is export protection, not input sanitization or authorization.
+
+### 5) Large Node file: stream rows
+
+```javascript
+const { createCsvFileToJsonStream } = require('jtcsv/streams');
 
 (async () => {
   const stream = await createCsvFileToJsonStream('large.csv', {
@@ -64,30 +113,30 @@ const { createCsvFileToJsonStream } = require('jtcsv');
   });
 
   for await (const row of stream) {
-    // Process row-by-row without loading the full file
+    // Respect backpressure and avoid accumulating every row.
     console.log(row);
   }
 })();
 ```
 
-### 5) Custom delimiter (TSV)
-```javascript
-const { csvToJson, jsonToCsv } = require('jtcsv');
+The Node iterator over an already-loaded string is not file streaming. Use the
+Transform/file helpers for incremental input, or `jtcsv/import/stream` for a
+bounded inspection report.
 
-const tsv = jsonToCsv([{ id: 1, name: 'Jane' }], { delimiter: '\t' });
-const rows = csvToJson(tsv, { delimiter: '\t' });
+## Step 4: Common options
 
-console.log(tsv);
-console.log(rows);
-```
+- `delimiter`: explicit `,`, `;`, `|` or tab; inspection does not guess from a sample.
+- `parseNumbers` / `parseBooleans`: opt in; avoid for identifiers and ambiguous dates.
+- `hasHeaders`: applies to full parsing; inspection uses the CSV header contract.
+- `strict`: reject duplicate effective headers and missing/extra fields.
 
-## Step 4: Customize (3 options most people use)
-- `delimiter`: ',', ';', '|', or '\t'
-- `parseNumbers`: convert numeric strings to numbers (CSV -> JSON)
-- `includeHeaders` / `hasHeaders`: include or read header row
+Browser applications should import `/browser`, `/import` or `/import/stream`
+rather than a Node entry.
 
 ## Next steps
-- `docs/API_DECISION_TREE.md` - pick the right API for your scenario.
-- `docs/STREAMING_GUIDE.md` - streaming patterns and memory tips.
-- `docs/BROWSER.md` - browser API and worker helpers.
-- `docs/ERRORS.md` - error handling reference.
+
+- [API decision tree](/API_DECISION_TREE) — choose the correct surface.
+- [CSV API](/api/csv) — parsing and checked import options.
+- [Streaming guide](/STREAMING_GUIDE) — Node patterns and memory boundaries.
+- [Browser workers](/BROWSER_WORKERS) — deployed worker asset and lifecycle.
+- [Errors](/ERRORS) — structured recovery and limits.

@@ -5,7 +5,7 @@ description: STRIDE breakdown, trust boundaries, and ADRs for jtcsv.
 
 # jtcsv Threat Model
 
-> Last updated: Phase 2 Week 6 — Linked from SECURITY.md.
+> Last updated: 6 December 2026. Linked from `SECURITY.md`.
 > Owner: maintainer. Disclosure path lives in `SECURITY.md`.
 
 This document is the authoritative source for what jtcsv claims to
@@ -18,10 +18,12 @@ Report it via the channel in `SECURITY.md`.
 | Component                         | In scope | Reason                                           |
 |-----------------------------------|:--------:|--------------------------------------------------|
 | `jtcsv` (CSV ⇄ JSON core)         | ✅        | The package — every direct dependent inherits.   |
-| `jtcsv/csv`, `/json`, `/streams`, `/ndjson`, `/tsv`, `/errors` | ✅ | Subpath surfaces — same trust level as the core. |
+| `jtcsv/csv`, `/json`, `/streams`, `/ndjson`, `/tsv`, `/errors`, `/import`, `/import/stream` | ✅ | Public core subpaths. |
 | `jtcsv/browser` (browser bundle)  | ✅        | Embedded in third-party web apps.                |
 | `jtcsv/plugins` (Node plugin host)| ✅ (host) | The host is in scope; user plugins are not.      |
-| `jtcsv/schema` (Zod-backed)       | ✅        | Validation surface — defense in depth.           |
+| `jtcsv/schema` (validation)       | ✅        | Validation surface — defense in depth.           |
+| `packages/jtcsv-exceljs`          | ✅ separate boundary | Maintained MIT backport; validate its tarball/provenance separately. |
+| `jtcsv-excel`, React/Vue adapters | ✅ separate packages | They inherit the core and their own peers. |
 | `src/utils/transform-loader.ts`   | ⚠️ partial| See ADR-001 — the `vm.Script` sandbox is NOT a security boundary. |
 | `src/web-server/index.ts`         | ✅        | Localhost dev convenience; hardened in Week 6.   |
 | `jtcsv-codemod` (sibling pkg)     | ➖        | Dev-time codemod; runs on the user's source tree under their existing trust. |
@@ -66,24 +68,24 @@ explicitly so callers can see what's deliberately out of scope.
 
 | # | Threat | Mitigation | Verified by |
 |---|--------|------------|-------------|
-| S1 | Tampered package published under our name | npm provenance (`--provenance`) signed publish; verified post-publish in [`scripts/verify-release.js`](https://github.com/Linol-Hamelton/jtcsv/blob/main/scripts/verify-release.js) | CI: `release.yml`; manual: `npm audit signatures` |
+| S1 | Tampered package published under our name | Expected package/repository identity, exact tarball integrity and npm registry signatures are checked post-publish. Build provenance requires actual Sigstore/SLSA verification and was not confirmed for published5.0.0. | `scripts/verify-release.js`; CI/manual release checks |
 | S2 | Counterfeit lookalike package (e.g. `jtcs`, `jtcsv-pro`) | Out of npm's control; documented in `SECURITY.md` so users know to verify the publisher | n/a — process-only |
 
 ### T — Tampering
 
 | # | Threat | Mitigation | Verified by |
 |---|--------|------------|-------------|
-| T1 | A row-shift / off-by-one parse silently emits cross-field data | `repairRowShifts` is opt-in; default `strictRowLengths: true` throws `ParsingError.fieldCountMismatch` with line + Hint | [`__tests__/edge-cases-hardening.test.ts`](https://github.com/Linol-Hamelton/jtcsv/blob/main/__tests__/edge-cases-hardening.test.ts) |
-| T2 | An injected formula cell (`=cmd|'/c calc'!A0`) opens in Excel/Numbers | `csvInjectionGuard` is **on by default**; cells starting with `= + - @ \t \r` are quoted with a leading `'` | tests in `__tests__/` (injection suite) |
-| T3 | Supply-chain compromise via transitive dep | Core is **zero deps**; lock file pinned; `Dependabot` weekly; `OpenSSF Scorecard` runs nightly | `dependabot.yml`, `scorecard.yml` |
+| T1 | A row-shift / off-by-one parse silently emits cross-field data | Batch/stream defaults are documented and are not universal strict mode. `strict:true` rejects duplicate effective headers and missing/extra fields; `repairRowShifts` is an explicit legacy fallback. | strict CSV and engine-parity tests |
+| T2 | An injected formula cell (`=cmd|'/c calc'!A0`) opens in Excel/Numbers | CSV writers neutralize recognized formula prefixes by default. This is export protection, not input sanitization. | export/injection tests |
+| T3 | Supply-chain compromise via transitive dep | Core conversion has no mandatory third-party runtime dependencies; the CLI has an optional glob dependency that installs by default. Lock file pinned; Dependabot/Scorecard configured. | `dependabot.yml`, `scorecard.yml`, installed-tarball audit |
 | T4 | Compromised GitHub Action — silent build poisoning | All Actions SHA-pinned (16 actions); strict review of any SHA bumps | `.github/workflows/*` |
 
 ### R — Repudiation
 
 | # | Threat | Mitigation | Verified by |
 |---|--------|------------|-------------|
-| R1 | "Did this artifact really come from this commit?" | Sigstore-backed provenance attests `(repo, ref, commit, workflow)` for every release ≥ 3.0 | `npm view jtcsv --json | jq .dist.signatures` |
-| R2 | Releaser can disavow a release that broke users | Changesets + git tag + signed provenance is a tamper-evident trail | — |
+| R1 | "Did this artifact really come from this commit?" | Exact packed bytes/modes and npm registry signatures can be verified; build provenance is a separate Sigstore/SLSA claim and is not reported as verified without attestation evidence. | `scripts/verify-release.js`, post-publish records |
+| R2 | Releaser can disavow a release that broke users | Versioned changelog, artifact hashes, explicit publication records and, when actually verified, provenance attestations. A Git tag alone is not cryptographic evidence. | release records |
 
 ### I — Information Disclosure
 
@@ -97,11 +99,11 @@ explicitly so callers can see what's deliberately out of scope.
 
 | # | Threat | Mitigation | Verified by |
 |---|--------|------------|-------------|
-| D1 | Catastrophic regex / ReDoS on malicious input | All regexes audited via [`scripts/audit-regex.js`](https://github.com/Linol-Hamelton/jtcsv/blob/main/scripts/audit-regex.js) with `safe-regex2`; 34 patterns curated; CI gate on every release | `prepublishOnly` runs `npm run audit:regex` |
-| D2 | Unbounded memory blow-up on a single huge cell or row | Fast-path bailout when row exceeds bounds; standard parser is streaming-friendly via `createCsvToJsonStream` | [`__tests__/edge-cases-hardening.test.ts`](https://github.com/Linol-Hamelton/jtcsv/blob/main/__tests__/edge-cases-hardening.test.ts) |
-| D3 | Dev web-server accepts unbounded request body | Body size cap (default 10 MB, env `JTCSV_MAX_BODY_BYTES`) added Week 6 | `src/web-server/index.ts` |
-| D4 | DoS via repeated parse of attacker-controlled input | Out of scope for a library — rate limiting belongs in the caller (reverse proxy, framework middleware, etc.) | n/a — documented |
-| D5 | Worker-thread spawn storm on tiny inputs | `useWorkers: true` opt-in; threshold (~1 MB / 5 K rows) before workers spin up; silent sync fallback otherwise | docs/BROWSER_WORKERS.md, `src/parallel/csv-parser-orchestrator.ts` |
+| D1 | Catastrophic regex / ReDoS on malicious input | Static AST inventory is fail-closed for reviewed parser/serializer/import files; caller schema patterns have a 4096-code-unit limit and 25ms execution budget. This reduces specific denial-of-service risks; it is not a sandbox. | `scripts/audit-regex.js`, schema safety tests |
+| D2 | Unbounded memory blow-up on a single huge cell or row | Streaming/file paths consume records incrementally; inspection has explicit field/record/preview/error budgets. Arbitrary upstream chunks and full-array APIs still allocate. | stream/import/limit tests |
+| D3 | Dev web-server accepts unbounded request body | Body size cap (default 10 MB, env `JTCSV_MAX_BODY_BYTES`). | `src/web-server/index.ts` |
+| D4 | DoS via repeated parse of attacker-controlled input | Out of scope for a library — rate limiting belongs in the caller. | n/a — documented |
+| D5 | Worker-thread spawn storm on tiny inputs | `useWorkers` is opt-in; supported conversions use thresholds (~1 MB CSV / 20 K JSON rows) and safe sequential fallback. Unsupported aggregate limits/options do not silently split. | worker contract/load tests |
 
 ### E — Elevation of Privilege
 
@@ -109,7 +111,7 @@ explicitly so callers can see what's deliberately out of scope.
 |---|--------|------------|-------------|
 | E1 | A user-supplied JS **transform file** executes arbitrary code with the host's privileges | **Not mitigated by sandboxing** — see [ADR-001](#adr-001-transform-loader-is-not-a-security-boundary). The loader is a developer-ergonomics convenience, NOT an isolation primitive. Operators must not pass attacker-controlled transform paths. | [`__tests__/transform-loader-security.test.ts`](https://github.com/Linol-Hamelton/jtcsv/blob/main/__tests__/transform-loader-security.test.ts) |
 | E2 | Path traversal to load a non-transform file as JS | Rejected with `SecurityError`; `..` and `..\\` in path blocked at the entry function | same test file |
-| E3 | A malicious cell value gets interpreted as a formula at the spreadsheet boundary | `csvInjectionGuard` (default on) prefixes with `'` | injection test suite |
+| E3 | A malicious cell value gets interpreted as a formula at the spreadsheet boundary | CSV writers neutralize recognized prefixes by default. This does not authorize trusting imported data. | export/injection tests |
 
 ## 4. Out of Scope (deliberate non-goals)
 

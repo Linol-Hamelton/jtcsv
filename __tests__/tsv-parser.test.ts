@@ -10,6 +10,7 @@ import TsvParser from '../src/formats/tsv-parser';
 import { Transform } from 'stream';
 import fs from 'fs/promises';
 import path from 'path';
+import os from 'os';
 
 describe('TsvParser', () => {
   describe('jsonToTsv', () => {
@@ -159,7 +160,8 @@ describe('TsvParser', () => {
   describe('readTsvAsJson', () => {
     test('читает TSV файл и конвертирует в JSON', async () => {
       // Создаем временный файл для теста
-      const tempFile = path.join(__dirname, 'temp-test.tsv');
+      const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'jtcsv-tsv-read-'));
+      const tempFile = path.join(directory, 'temp-test.tsv');
       
       try {
         const tsvContent = 'id\tname\tage\n1\tJohn\t30\n2\tJane\t25';
@@ -176,7 +178,7 @@ describe('TsvParser', () => {
       } finally {
         // Удаляем временный файл
         try {
-          await fs.unlink(tempFile);
+          await fs.rm(directory, { recursive: true, force: true });
         } catch (error) {
           // Игнорируем ошибки удаления
         }
@@ -186,7 +188,8 @@ describe('TsvParser', () => {
 
   describe('saveAsTsv', () => {
     test('сохраняет массив объектов как TSV файл', async () => {
-      const tempFile = path.join(__dirname, 'temp-save.tsv');
+      const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'jtcsv-tsv-save-'));
+      const tempFile = path.join(directory, 'temp-save.tsv');
       
       try {
         const data = [
@@ -204,7 +207,7 @@ describe('TsvParser', () => {
         expect(lines[2]).toBe('2\tJane');
       } finally {
         try {
-          await fs.unlink(tempFile);
+          await fs.rm(directory, { recursive: true, force: true });
         } catch (error) {
           // Игнорируем ошибки удаления
         }

@@ -1,8 +1,15 @@
 import { Readable, Writable, Transform } from 'stream';
+export { inspectCsv } from './dist/types/src/import/inspect-csv';
+export { inspectCsvStream } from './dist/types/src/import/inspect-csv-stream';
+export type { CsvImportChunk, CsvImportSource, CsvImportProgress, CsvImportStreamOptions } from './dist/types/src/import/inspect-csv-stream';
+export type { CsvImportOptions, CsvImportReport, CsvImportIssue, CsvImportIssueCode, CsvImportPreviewRow } from './dist/types/src/import/inspect-csv';
+import type { DelimiterCache } from './dist/types/src/core/delimiter-cache';
+import type { TransformHooks } from './dist/types/src/core/transform-hooks';
+export type { AnyObject, AnyArray, WorkerTask, WorkerResult, WorkerPoolStats } from './dist/types/src/types/index';
 
   // JSON to CSV interfaces
   export interface JsonToCsvOptions {
-    /** CSV delimiter (default: ';') */
+    /** CSV delimiter (default: ',') */
     delimiter?: string;
     /** Include headers row (default: true) */
     includeHeaders?: boolean;
@@ -16,10 +23,18 @@ import { Readable, Writable, Transform } from 'stream';
   preventCsvInjection?: boolean;
   /** Ensure RFC 4180 compliance (proper quoting, line endings) (default: true) */
   rfc4180Compliant?: boolean;
-  /** Normalize excessive quotes in JSON string values before CSV export (default: true) */
+  /** Normalize excessive quotes before CSV export (default: false in Node.js, true in the browser) */
   normalizeQuotes?: boolean;
   /** JSON schema for data validation and formatting */
   schema?: Record<string, any>;
+    /** Flatten nested objects into dot notation keys (default: false) */
+    flatten?: boolean;
+    /** Separator for flattened keys (default: '.') */
+    flattenSeparator?: string;
+    /** Maximum flattening depth (default: 3 for batch conversion, 5 for Node.js streams) */
+    flattenMaxDepth?: number;
+    /** How to handle arrays (default: 'stringify') */
+    arrayHandling?: 'stringify' | 'join' | 'expand';
     /** Warn when record count exceeds this threshold (default: 1000000) */
     memoryWarningThreshold?: number;
     /** Safety limit for in-memory conversion (default: 5000000). Set to Infinity to disable. */
@@ -41,7 +56,7 @@ import { Readable, Writable, Transform } from 'stream';
     candidates?: string[];
     /** Whether CSV has headers row (default: true) */
     hasHeaders?: boolean;
-    /** Map for renaming column headers { newKey: oldKey } */
+    /** Map for renaming column headers { oldKey: newKey } */
     renameMap?: Record<string, string>;
     /** Trim whitespace from values (default: true) */
     trim?: boolean;
@@ -55,19 +70,75 @@ import { Readable, Writable, Transform } from 'stream';
     useFastPath?: boolean;
     /** Fast-path output mode (default: 'objects') */
     fastPathMode?: 'objects' | 'compact' | 'stream';
+    /** JSON schema for validation and formatting */
+    schema?: Record<string, any>;
+    /** Custom transform function for each row */
+    transform?: (row: Record<string, any>) => Record<string, any>;
+    /** Use delimiter cache for auto-detection (default: true) */
+    useCache?: boolean;
+    /** Custom delimiter cache instance */
+    cache?: DelimiterCache;
+    /** Hooks for custom processing */
+    hooks?: {
+      beforeConvert?: (csv: string, options: CsvToJsonOptions) => string;
+      perRow?: (row: Record<string, any>, index: number, context?: { options: CsvToJsonOptions }) => Record<string, any>;
+      afterConvert?: (result: any[], options: CsvToJsonOptions) => any[];
+      transformHooks?: TransformHooks;
+      onError?: (error: Error, csv: string, options: CsvToJsonOptions) => void;
+    };
+    /** Prevent CSV injection attacks by escaping formulas (default: true) */
+    preventCsvInjection?: boolean;
+    /** Treat backslashes as ordinary data; false enables legacy backslash escapes (default: true) */
+    rfc4180Compliant?: boolean;
+    /** Warn about extra fields not in headers (default: false) */
+    warnExtraFields?: boolean;
+    /** Reject duplicate effective headers and rows with mismatched field counts (default: false) */
+    strict?: boolean;
     /** Error recovery strategy for row-level errors (default: 'throw') */
     onError?: 'skip' | 'warn' | 'throw';
     /** Custom error handler for row-level errors */
     errorHandler?: (error: Error, line: string, lineNumber: number) => void;
-    /** Attempt to repair shifted rows with trailing empty fields (default: true) */
+    /** Attempt to repair shifted rows with trailing empty fields (default: false) */
     repairRowShifts?: boolean;
-    /** Normalize excessive quotes in parsed fields (default: true) */
+    /** Normalize excessive quotes in parsed fields (default: false) */
     normalizeQuotes?: boolean;
     /** Warn when row count exceeds this threshold (default: 1000000) */
     memoryWarningThreshold?: number;
     /** Safety limit for in-memory conversion (default: 5000000). Set to Infinity to disable. */
     memoryLimit?: number;
   }
+
+  export interface AsyncJsonToCsvOptions extends JsonToCsvOptions {
+    /** Opt in to worker threads for sufficiently large inputs (default: false) */
+    useWorkers?: boolean;
+    /** Worker count; 0 selects available parallelism minus one, minimum 1 (default: 0) */
+    workerCount?: number;
+    /** Target rows per worker chunk; requires a supported worker route, otherwise throws ConfigurationError. */
+    chunkSize?: number;
+    /** Completed input rows, total rows, and percentage (0-100). Fallback emits only terminal progress; callbacks are awaited. */
+    onProgress?: (progress: { processed: number; total: number; percentage: number }) => void | Promise<void>;
+  }
+
+  export interface AsyncCsvToJsonOptions extends CsvToJsonOptions {
+    /** Opt in to worker threads for sufficiently large inputs (default: false) */
+    useWorkers?: boolean;
+    /** Worker count; 0 selects available parallelism minus one, minimum 1 (default: 0) */
+    workerCount?: number;
+    /** Target UTF-8 bytes per worker chunk, rounded forward to record boundaries; unsupported fallback routes throw ConfigurationError. */
+    chunkSize?: number;
+    /** Completed original UTF-8 bytes (including headers), total bytes, and percentage (0-100). Fallback emits only terminal progress. */
+    onProgress?: (progress: { processed: number; total: number; percentage: number }) => void | Promise<void>;
+  }
+
+  export type PreprocessOptions = Pick<JsonToCsvOptions,
+    'flatten' | 'flattenSeparator' | 'flattenMaxDepth' | 'arrayHandling'>;
+
+  export type DeepUnwrapOptions = {
+    /** Maximum recursion depth (default: 10) */
+    maxDepth?: number;
+    /** Preserve arrays instead of converting them to JSON strings (default: false) */
+    preserveArrays?: boolean;
+  };
 
   // JSON save interfaces
   export interface SaveAsJsonOptions {
@@ -83,7 +154,7 @@ import { Readable, Writable, Transform } from 'stream';
     transform?: (row: Record<string, any>) => Record<string, any>;
     /** JSON schema for validation and formatting */
     schema?: Record<string, any>;
-    /** Add UTF-8 BOM for Excel compatibility (default: true) */
+    /** Add UTF-8 BOM for Excel compatibility (default: false) */
     addBOM?: boolean;
   }
 
@@ -110,6 +181,11 @@ import { Readable, Writable, Transform } from 'stream';
     filter?: (obj: Record<string, any>, index: number) => boolean;
     /** Transform function for rows */
     transform?: (obj: Record<string, any>, index: number) => any;
+  }
+
+  export interface NdjsonStreamReader {
+    read(): Promise<ReadableStreamReadResult<Uint8Array>>;
+    releaseLock?(): void;
   }
 
   export interface NdjsonToCsvStreamOptions {
@@ -165,8 +241,8 @@ import { Readable, Writable, Transform } from 'stream';
     valid: boolean;
     /** Error message if invalid */
     error?: string;
-    /** Validation statistics */
-    stats: {
+    /** Validation statistics; absent when input is empty or contains no data. */
+    stats?: {
       /** Total lines */
       totalLines: number;
       /** Total columns in first line */
@@ -185,6 +261,8 @@ import { Readable, Writable, Transform } from 'stream';
       details?: any;
       fields?: number[];
     }>;
+    /** Details returned by an early input-validation failure. */
+    details?: { inputType: string } | { lineCount: number };
   }
 
   // Error classes
@@ -246,6 +324,14 @@ import { Readable, Writable, Transform } from 'stream';
   export class ConfigurationError extends JtcsvError {
     constructor(message: string, meta?: ErrorMeta);
   }
+
+  export type JtcsvErrorType = JtcsvError;
+  export type ValidationErrorType = ValidationError;
+  export type SecurityErrorType = SecurityError;
+  export type FileSystemErrorType = FileSystemError;
+  export type ParsingErrorType = ParsingError;
+  export type LimitErrorType = LimitError;
+  export type ConfigurationErrorType = ConfigurationError;
 
   export const ERROR_CODES: {
     JTCSV_ERROR: string;
@@ -336,13 +422,20 @@ import { Readable, Writable, Transform } from 'stream';
     options?: JsonToCsvOptions
   ): string;
 
+  /** Convert JSON to CSV asynchronously, with optional worker threads. */
+  export function jsonToCsvAsync<T extends Record<string, any>>(
+    data: T[],
+    options?: AsyncJsonToCsvOptions
+  ): Promise<string>;
+
   /**
    * Preprocess data by unwrapping nested objects and arrays
    * @param data Input data array
    * @returns Processed data with flattened structure
    */
   export function preprocessData<T extends Record<string, any>>(
-    data: T[]
+    data: T[],
+    options?: PreprocessOptions
   ): Record<string, any>[];
 
   /**
@@ -361,6 +454,13 @@ import { Readable, Writable, Transform } from 'stream';
     options?: SaveAsCsvOptions
   ): Promise<void>;
 
+  /** Alias of saveAsCsv. */
+  export function saveAsCsvAsync<T extends Record<string, any>>(
+    data: T[],
+    filePath: string,
+    options?: SaveAsCsvOptions
+  ): Promise<void>;
+
   /**
    * Deeply unwrap values (internal utility)
    * @param value Value to unwrap
@@ -374,6 +474,8 @@ import { Readable, Writable, Transform } from 'stream';
     maxDepth?: number
   ): any;
 
+  export function deepUnwrap(value: any, options: DeepUnwrapOptions): any;
+
   /**
    * Convert CSV string to JSON array
    * @param csv CSV string to convert
@@ -386,7 +488,7 @@ import { Readable, Writable, Transform } from 'stream';
   export function csvToJson(
     csv: string,
     options: CsvToJsonOptions & { fastPathMode: 'stream' }
-  ): AsyncGenerator<Record<string, any> | any[]>;
+  ): Generator<Record<string, any> | any[], void, unknown>;
 
   export function csvToJson(
     csv: string,
@@ -398,16 +500,32 @@ import { Readable, Writable, Transform } from 'stream';
     options?: CsvToJsonOptions
   ): Record<string, any>[];
 
+  /** Convert CSV to JSON asynchronously, with optional worker threads. */
+  export function csvToJsonAsync(
+    csv: string,
+    options: AsyncCsvToJsonOptions & { fastPathMode: 'stream'; chunkSize?: never; onProgress?: never }
+  ): Promise<Generator<Record<string, any> | any[], void, unknown>>;
+
+  export function csvToJsonAsync(
+    csv: string,
+    options?: AsyncCsvToJsonOptions & { fastPathMode?: 'objects' | 'compact' }
+  ): Promise<any[]>;
+
+  export function csvToJsonAsync(
+    csv: string,
+    options: AsyncCsvToJsonOptions & { chunkSize?: never; onProgress?: never }
+  ): Promise<any[] | Generator<Record<string, any> | any[], void, unknown>>;
+
   /**
-   * Convert CSV string to JSON rows as async iterator
+   * Convert CSV string to JSON rows as a synchronous iterator
    * @param csv CSV string to convert
    * @param options Conversion options
-   * @returns Async generator yielding rows
+   * @returns Generator yielding rows, also usable with for-await-of
    */
   export function csvToJsonIterator(
     csv: string,
     options?: CsvToJsonOptions
-  ): AsyncGenerator<Record<string, any> | any[]>;
+  ): Generator<Record<string, any> | any[], void, unknown>;
 
   /**
    * Read CSV file and convert it to JSON array
@@ -420,7 +538,7 @@ import { Readable, Writable, Transform } from 'stream';
    */
   export function readCsvAsJson(
     filePath: string, 
-    options?: CsvToJsonOptions
+    options?: CsvToJsonOptions & { validatePath?: boolean }
   ): Promise<Record<string, any>[]>;
 
   /**
@@ -431,7 +549,7 @@ import { Readable, Writable, Transform } from 'stream';
    */
   export function csvToJsonFile(
     filePath: string,
-    options?: CsvToJsonOptions
+    options?: CsvToJsonOptions & { validatePath?: boolean }
   ): Promise<Record<string, any>[]>;
 
   /**
@@ -445,7 +563,7 @@ import { Readable, Writable, Transform } from 'stream';
    */
   export function readCsvAsJsonSync(
     filePath: string, 
-    options?: CsvToJsonOptions
+    options?: CsvToJsonOptions & { validatePath?: boolean }
   ): Record<string, any>[];
 
   /**
@@ -456,7 +574,7 @@ import { Readable, Writable, Transform } from 'stream';
    */
   export function csvToJsonFileSync(
     filePath: string,
-    options?: CsvToJsonOptions
+    options?: CsvToJsonOptions & { validatePath?: boolean }
   ): Record<string, any>[];
 
   /**
@@ -470,12 +588,17 @@ import { Readable, Writable, Transform } from 'stream';
     candidates?: string[]
   ): string;
 
+  export function autoDetectDelimiter(
+    csv: string,
+    options: { candidates?: string[]; useCache?: boolean; cache?: DelimiterCache }
+  ): string;
+
   /**
    * Save data as JSON file with security validation
    * @param data Data to save as JSON
    * @param filePath Output file path (must end with .json)
    * @param options Save options
-   * @returns Promise that resolves when file is saved
+   * @returns Promise that resolves to the saved absolute path
    * @throws {ValidationError} If file path is invalid or data cannot be stringified
    * @throws {SecurityError} If directory traversal detected
    * @throws {FileSystemError} If file system operation fails
@@ -485,6 +608,18 @@ import { Readable, Writable, Transform } from 'stream';
     data: any, 
     filePath: string, 
     options?: SaveAsJsonOptions
+  ): Promise<string>;
+
+  /** Save JSON asynchronously; worker and progress options are unsupported. */
+  export function saveAsJsonAsync(
+    data: any,
+    filePath: string,
+    options?: SaveAsJsonOptions & {
+      useWorkers?: false;
+      workerCount?: never;
+      chunkSize?: never;
+      onProgress?: never;
+    }
   ): Promise<void>;
 
   /**
@@ -507,11 +642,12 @@ import { Readable, Writable, Transform } from 'stream';
   /**
    * Validate file path to prevent path traversal attacks (internal)
    * @param filePath File path to validate
-   * @returns Validated absolute path
+   * @param options Relative-path policy (allowRelative defaults to true)
+   * @returns true when the CSV path passes validation; invalid paths throw
    * @throws {ValidationError} If path is invalid
    * @throws {SecurityError} If path traversal detected
    */
-  export function validateFilePath(filePath: string): string;
+  export function validateFilePath(filePath: string, options?: { allowRelative?: boolean }): boolean;
 
   // Streaming JSON to CSV functions
 
@@ -537,6 +673,22 @@ import { Readable, Writable, Transform } from 'stream';
     options?: JsonToCsvStreamOptions
   ): Promise<void>;
 
+  export function streamJsonToCsv(
+    data: Record<string, any>[] | Record<string, any>,
+    options?: JsonToCsvStreamOptions
+  ): Promise<string>;
+
+  export function streamJsonToCsvAsync(
+    data: Record<string, any>[] | Record<string, any>,
+    options?: JsonToCsvStreamOptions & {
+      useWorkers?: false;
+      workerCount?: never;
+      chunkSize?: never;
+      /** One terminal progress event after success, measured in input rows. */
+      onProgress?: AsyncJsonToCsvOptions['onProgress'];
+    }
+  ): Promise<string>;
+
   /**
    * Converts JSON to CSV and saves it to a file using streaming
    * @param inputStream Readable stream of JSON objects
@@ -547,7 +699,7 @@ import { Readable, Writable, Transform } from 'stream';
   export function saveJsonStreamAsCsv(
     inputStream: Readable,
     filePath: string,
-    options?: JsonToCsvStreamOptions
+    options?: JsonToCsvStreamOptions & { validatePath?: boolean }
   ): Promise<void>;
 
   /**
@@ -598,6 +750,22 @@ import { Readable, Writable, Transform } from 'stream';
     options?: CsvToJsonStreamOptions
   ): Promise<void>;
 
+  export function streamCsvToJson(
+    csv: string,
+    options?: CsvToJsonStreamOptions
+  ): Promise<any[]>;
+
+  export function streamCsvToJsonAsync(
+    csv: string,
+    options?: CsvToJsonStreamOptions & {
+      useWorkers?: false;
+      workerCount?: never;
+      chunkSize?: never;
+      /** One terminal progress event after success, measured in original UTF-8 bytes. */
+      onProgress?: AsyncCsvToJsonOptions['onProgress'];
+    }
+  ): Promise<any[]>;
+
   /**
    * Reads CSV file and converts it to JSON using streaming
    * @param filePath Path to CSV file
@@ -606,7 +774,7 @@ import { Readable, Writable, Transform } from 'stream';
    */
   export function createCsvFileToJsonStream(
     filePath: string,
-    options?: CsvToJsonStreamOptions
+    options?: CsvToJsonStreamOptions & { validatePath?: boolean }
   ): Promise<Readable>;
 
   /**
@@ -617,7 +785,7 @@ import { Readable, Writable, Transform } from 'stream';
    */
   export function csvFileToJsonStream(
     filePath: string,
-    options?: CsvToJsonStreamOptions
+    options?: CsvToJsonStreamOptions & { validatePath?: boolean }
   ): Promise<Readable>;
 
   /**
@@ -652,14 +820,14 @@ import { Readable, Writable, Transform } from 'stream';
 
   /**
    * Parse NDJSON stream as async iterator
-   * @param input ReadableStream or string input
+   * @param input NDJSON text, a Web byte stream, or a reader with an async read() method
    * @param options NDJSON options
-   * @returns Async generator of JSON objects
+   * @returns Async generator of parsed JSON values, including primitives and null
    */
   export function parseNdjsonStream(
-    input: ReadableStream | string,
+    input: ReadableStream<Uint8Array> | NdjsonStreamReader | string,
     options?: NdjsonOptions
-  ): AsyncGenerator<Record<string, any>>;
+  ): AsyncGenerator<unknown, void, unknown>;
 
   /**
    * Create TransformStream for converting NDJSON to CSV
@@ -668,7 +836,7 @@ import { Readable, Writable, Transform } from 'stream';
    */
   export function createNdjsonToCsvStream(
     options?: NdjsonToCsvStreamOptions
-  ): TransformStream;
+  ): TransformStream<string, string>;
 
   /**
    * Create TransformStream for converting CSV to NDJSON
@@ -677,7 +845,7 @@ import { Readable, Writable, Transform } from 'stream';
    */
   export function createCsvToNdjsonStream(
     options?: CsvToNdjsonStreamOptions
-  ): TransformStream;
+  ): TransformStream<string, string>;
 
   /**
    * Get statistics for NDJSON data
@@ -685,7 +853,7 @@ import { Readable, Writable, Transform } from 'stream';
    * @returns Promise with NDJSON statistics
    */
   export function getNdjsonStats(
-    input: string | ReadableStream
+    input: string | ReadableStream<Uint8Array>
   ): Promise<NdjsonStats>;
 
   // TSV format support
@@ -757,13 +925,13 @@ import { Readable, Writable, Transform } from 'stream';
    * @param data Array of objects to save
    * @param filePath Output file path
    * @param options TSV options
-   * @returns Promise that resolves when file is saved
+   * @returns Promise that resolves to the saved absolute path
    */
   export function saveAsTsv<T extends Record<string, any>>(
     data: T[],
     filePath: string,
     options?: TsvOptions
-  ): Promise<void>;
+  ): Promise<string>;
 
   /**
    * Synchronously save JSON data as TSV file
@@ -778,22 +946,26 @@ import { Readable, Writable, Transform } from 'stream';
   ): void;
 
   /**
-   * Create TransformStream for converting JSON to TSV
+   * Create a Node.js Transform for converting JSON to TSV
    * @param options TSV options
-   * @returns TransformStream
+   * @returns Node.js Transform stream
    */
   export function createJsonToTsvStream(
     options?: TsvOptions
-  ): TransformStream;
+  ): Transform;
 
   /**
-   * Create TransformStream for converting TSV to JSON
+   * Create a Node.js Transform for converting TSV to JSON
    * @param options TSV options
-   * @returns TransformStream
+   * @returns Node.js Transform stream
    */
   export function createTsvToJsonStream(
     options?: TsvOptions
-  ): TransformStream;
+  ): Transform;
+
+  // Schema validation adapters and encoding helpers exported by the root entry point.
+  export { createZodValidationHook, createYupValidationHook, createValidatedParser } from './dist/types/src/utils/zod-adapter';
+  export { detectEncoding, convertToUtf8, autoDetectAndConvert, csvToJsonWithEncoding } from './dist/types/src/utils/encoding-support';
 
   // Built-in validators
   export function isEmail(value: string): boolean;

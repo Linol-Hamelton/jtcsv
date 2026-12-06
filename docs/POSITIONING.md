@@ -1,6 +1,6 @@
 ---
 title: Positioning
-description: Where jtcsv fits — the 18 KB tree-shakable wedge vs papaparse / csv-parse / fast-csv.
+description: "Where jtcsv fits: safe spreadsheet exports, explicit import validation, and Node/browser conversion."
 ---
 
 # Positioning — jtcsv
@@ -13,18 +13,23 @@ description: Where jtcsv fits — the 18 KB tree-shakable wedge vs papaparse / c
 ## In one sentence
 
 > **jtcsv is the modern, TypeScript-native JSON ↔ CSV toolkit
-> that pays half the bundle of PapaParse and protects you against
+> for Node and browsers that protects you against
 > Excel formula injection by default.**
 
 ## The locked wedge
 
-**Primary**: `import { csvToJson } from 'jtcsv/csv'` costs
-**~18 KB gzipped** (entry + transitive shared chunks, measured by
-`scripts/check-bundle-size.js`). Papaparse minified is ~35 KB.
-A frontend project pays roughly half the bytes — for the same
-CSV→JSON workhorse plus subpath imports for every other format.
+**Primary**: reliable spreadsheet export and explicit import validation, with
+Node/browser entry points and no mandatory framework wrapper. The December
+2026 audit found a real browser-export consumer who chose Papa Parse for
+imports because jtcsv silently lost malformed CSV fields. See the
+[evidence-backed roadmap](https://github.com/Linol-Hamelton/jtcsv/blob/main/JTCSV_perfection_checklist.md).
 
-This is the number we lead with. Everything else is supporting evidence.
+Subpath imports control what gets bundled, but do not establish a size win:
+the current measured parser import is about 22 KB gzip for jtcsv versus about
+9 KB gzip for Papa Parse. The old "half the bytes" claim incorrectly compared
+gzip with minified bytes and is withdrawn. Re-measure both with the same tool
+and workload before any new comparison. Node subpaths are not a substitute for
+`jtcsv/browser` in a browser.
 
 ## Supporting evidence stack
 
@@ -36,8 +41,8 @@ live in the deep-dive page linked from the comparison table.
 `preventCsvInjection: true` is on by default. Cells whose first
 non-whitespace character is `=`, `+`, `-`, or `@` (the Excel
 formula-injection set, per [OWASP][owasp-csv]) get a leading
-apostrophe added on write. Papaparse and csv-parse both ship the
-attack vector wide open — your users opt into safety with neither.
+apostrophe added on write. Papa Parse has an opt-in `escapeFormulae` option;
+csv-parse is a reader, so export protection is not its responsibility.
 
 ```js
 import { jsonToCsv } from 'jtcsv';
@@ -54,41 +59,46 @@ analytics pipeline, and emits TSV to a downstream data-warehouse
 spreadsheet adds **one** dependency, not three. Each subpath is
 tree-shakable:
 
-| Subpath           | Entry size (gz) | Real import cost |
-| ----------------- | --------------: | ---------------: |
-| `jtcsv/csv`       | 0.6 KB          | 18 KB |
-| `jtcsv/json`      | 2.2 KB          |  8 KB |
-| `jtcsv/streams`   | 0.5 KB          | 11 KB |
-| `jtcsv/ndjson`    | 3.8 KB          |  4 KB |
-| `jtcsv/tsv`       | 3.2 KB          | 36 KB |
-| `jtcsv/errors`    | 2.6 KB          |  3 KB |
+| Subpath           | Entry size (gz) | Real import cost (gz) |
+| ----------------- | --------------: | --------------------: |
+| `jtcsv/csv`       | ~0.6 KB         | ~22.1 KB |
+| `jtcsv/json`      | ~2.2 KB         | ~14.9 KB |
+| `jtcsv/streams`   | ~0.5 KB         | ~15.5 KB |
+| `jtcsv/ndjson`    | ~2.1 KB         | ~2.1 KB |
+| `jtcsv/tsv`       | ~3.2 KB         | ~35.1 KB |
+| `jtcsv/errors`    | ~2.7 KB         | ~2.7 KB |
+| `jtcsv/import`    | ~4.6 KB         | ~4.6 KB |
+| `jtcsv/import/stream` | ~6.9 KB     | ~6.9 KB |
 
-(*Real import cost* = entry file + transitive `_shared/*` chunks
-that the entry pulls in. Measured by `npm run size`.)
+(*Real import cost* = entry file + transitive local modules that the entry pulls
+in, gzip. Measured by `npm run size` for the prepared build. Consumer bundlers
+may tree-shake differently; these are not competitor measurements.)
 
 ### 3. Migration codemod
 
-`npx jtcsv-codemod papaparse 'src/**/*.{js,ts,tsx}'` rewrites
-your imports and call sites to jtcsv equivalents in seconds.
-Renames `header` → `hasHeaders`, `dynamicTyping` → `parseNumbers`,
-drops Papa-specific options that have no jtcsv equivalent (with a
-TODO comment at the call site so you can review).
-
-No competitor ships a migration codemod. It's a friction-free
-on-ramp the rest of the niche can't easily reproduce.
+`npx jtcsv-codemod papaparse 'src/**/*.{js,ts,tsx}'` rewrites a reviewed subset
+of static Papa Parse calls to jtcsv. Calls with unsupported dialect/callback
+options, dynamic option objects or non-`.data` result usage are left unchanged
+with one TODO for manual review. It is a migration aid, not proof of behavioral
+equivalence; verify generated code against your fixtures.
 
 ### 4. TypeScript-native
 
-The source is `.ts`. The published `.d.ts` files are generated
-from the real types. There's no `@types/jtcsv` overlay drifting
-out of sync. Strict-mode (`tsconfig.strict.json`) compiles with
-**zero errors** on the public surface — verified by a CI ratchet.
+The source is `.ts`. Generated subpath declarations and maintained root/browser
+declarations are shipped in the package. Consumer type tests must verify those
+selected declarations, not just compile source. Strict-mode errors are tracked
+by `.strict-baseline.json`; quote the latest actual check, not an old test count.
 
-### 5. Zero runtime dependencies + Sigstore-signed
+### 5. Core dependency boundary and release verification
 
-The runtime tree pulls in nothing. Releases are signed with
-Sigstore via npm provenance — `npm audit signatures jtcsv` will
-verify.
+Core conversion does not require third-party runtime dependencies. The CLI has
+an optional globbing dependency, which npm installs by default unless omitted.
+Do not call the entire install dependency-free.
+
+As checked on 5 December 2026, published `jtcsv@5.0.0` has a registry signature
+but no `dist.attestations` provenance metadata. Registry signatures and build
+provenance are different claims. Verify the next release before claiming it
+was published with provenance; see `RELEASING.md`.
 
 ## When NOT to use jtcsv
 
@@ -98,15 +108,15 @@ blurb instead of an honest positioning.
 
 - **You need a decade of battle-tested edge cases.** Use
   [`csv-parse`](https://www.npmjs.com/package/csv-parse). jtcsv is
-  ~5 months old (created Jan 2026). Its fuzz pass is fresh. Rare encodings (UTF-16
+  created in Jan2026. Its regression history is shorter. Rare encodings (UTF-16
   with BOM in a stream mid-chunk, custom row terminators, IBM-EBCDIC
   input) may bite you in ways csv-parse worked through in 2014.
 
 - **You depend on `Papa.parse(file, { step, complete })` callback
   flow** with browser web-worker parsing. Use
   [`papaparse`](https://www.npmjs.com/package/papaparse). jtcsv's
-  worker support is Node-side (`useWorkers: true`); the streaming
-  contract is Node `Readable`/`Transform`, not Papa callbacks.
+  Node workers, browser worker pools and universal `inspectCsvStream` have their
+  own contracts; they are not a drop-in implementation of Papa callbacks.
 
 - **You're parsing CSV-like-but-not-CSV** — semi-structured logs,
   fixed-width files, line-protocol metrics. Use a parser meant for
@@ -119,37 +129,36 @@ blurb instead of an honest positioning.
 
 ## Comparison matrix
 
-| Capability                          | jtcsv 3.2 | papaparse 5.x | csv-parse 5.x | fast-csv 5.x |
-| ----------------------------------- | --------- | ------------- | ------------- | ------------ |
-| Tree-shakable subpaths              | ✅ 9      | ❌           | ❌           | ❌          |
-| Bundle (`csvToJson` only)           | **~18 KB gz** | ~35 KB min / ~9 KB gz[^pp] | ~25 KB gz | ~7 KB gz |
-| CSV injection prevention by default | ✅        | ❌           | ❌           | ❌          |
-| TypeScript-native source            | ✅        | ❌ (JS + @types) | partial   | partial      |
-| NDJSON support in same package      | ✅        | ❌           | ❌           | ❌          |
-| TSV support in same package         | ✅        | ❌           | ❌           | ❌          |
-| Worker threads (Node) opt-in        | ✅        | ❌           | ❌           | ❌          |
-| Web Worker parsing (browser)        | ✅ via `jtcsv-workers` | ✅ first-class | ❌    | ❌          |
-| Migration codemod                   | ✅ `jtcsv-codemod` | ❌    | ❌           | ❌          |
-| Sigstore-signed releases            | ✅        | ✅ (recent)  | ✅           | ❌          |
-| Streaming parser                    | ✅        | ✅           | ✅           | ✅          |
-| Sync parser                         | ✅        | ✅           | sync wrapper | ❌          |
-| Age                                 | **~5 months** | 12 years | 13 years     | 11 years     |
-| GitHub stars (Jun 2026)             | <100      | 12.6k        | 4k           | 1.7k         |
+| Capability                          | jtcsv (prepared 6.0) | papaparse 5.x | csv-parse 6.x | fast-csv 5.x |
+| ----------------------------------- | ------------ | ------------- | ------------- | ------------ |
+| Tree-shakable subpaths              | ✅ including `/import` | ❌ | ❌ | ❌ |
+| Bundle (`csvToJson` only)           | ~22 KB gz | ~9 KB gz; do not compare its minified size with gzip | ~25 KB gz | ~7 KB gz |
+| Checked import preview/diagnostics  | ✅ bounded reporter | parse errors/callbacks; app validation separate | parse errors; app validation separate | parse errors; app validation separate |
+| CSV injection prevention by default | ✅ on writers | opt-in `escapeFormulae` | reader-only | reader-only |
+| TypeScript-native source            | ✅ | JS + separate types | partial | partial |
+| NDJSON support in same package      | ✅ | ❌ | ❌ | ❌ |
+| TSV support in same package         | ✅ | ❌ | ❌ | ❌ |
+| Worker threads (Node) opt-in        | ✅ supported routes | ❌ | ❌ | ❌ |
+| Web Worker parsing (browser)        | ✅ pool + deployed worker asset | ✅ first-class | ❌ | ❌ |
+| Migration codemod                   | ✅ conservative subset | ❌ | ❌ | ❌ |
+| Verified build provenance           | not confirmed | verify release | verify release | verify release |
+| Streaming parser                    | ✅ | ✅ | ✅ | ✅ |
+| Sync parser                         | ✅ | ✅ | sync wrapper | ❌ |
+| Age                                 | Created Jan2026 | Established | Established | Established |
 
 **Honest tradeoff**: years 1-12 belong to papaparse and csv-parse.
 jtcsv earns trust per-release, not per-decade. The bundle, security,
 and ergonomic wins above are real today; the long-tail edge-case
 coverage will accumulate.
 
-[^pp]: Papaparse comparison is reported two ways for transparency:
-  ~35 KB minified (matches papaparse's npm listing) and ~9 KB gzipped
-  (matches mzr methodology). The wedge sentence in this doc leads with
-  the minified number because it's the larger and more honest gap.
+[^pp]: Only like-for-like gzip measurements belong in a compressed transfer-size
+  comparison. The earlier "half the bytes" claim compared JTCSV gzip with Papa
+  Parse minified bytes and is withdrawn.
 
 ## Voice and tone
 
-- **Numbers over adjectives.** "~18 KB gzipped" beats "tiny."
-  "Strict-TS clean" beats "type-safe."
+- **Numbers over adjectives.** Quote the current measured gzip cost and the
+  exact command/build that produced it, not an old number copied across releases.
 - **No trash talk.** Papaparse and csv-parse are excellent; the
   comparison table includes a row for what they do better.
 - **Plain English.** No "blazing fast," no "next-generation," no
@@ -170,21 +179,19 @@ coverage will accumulate.
   iteration in Phase 5 Week 15. The hero block carries a `<picture>`
   tag with light/dark sources from day one; the asset behind that
   tag upgrades over time.
-- **Domain**: jtcsv.dev — to be registered in Phase 5. Until then,
-  docs ship on `*.pages.dev` and the README badge points there.
-- **Social handle**: not yet established. Decision deferred to
-  Phase 5 to avoid claiming a handle we won't actively use.
+- **Domain**: `jtcsv.online` (GitHub Pages, custom domain configured).
+- **Social handle**: not yet established. Do not claim a handle the project does
+  not actively use.
 
 ## What this positioning explicitly does NOT claim
 
-- "Fastest in the niche." Bench results are workload-dependent;
-  fast-csv wins streaming throughput on large files; csv-parse wins
-  RFC-4180-strict correctness on adversarial input. We claim "fast
-  enough that bundle size becomes the honest tradeoff."
-- "Most features." Papaparse has accumulated a decade of corner-case
-  options; csv-parse has the most surface area. We claim "all the
-  features most projects need, packaged tighter."
-- "Production-ready for safety-critical systems." We claim
+- "Fastest in the niche." Benchmarks are workload-dependent and may choose a
+  safe fallback. Validate equivalent outputs and measure on target hardware.
+- "Most features." Competing libraries have broad option surfaces. jtcsv focuses
+  on checked import, streaming inspection and practical Node/browser workflows.
+- "Production-ready for safety-critical systems." Validate your exact release,
+  dialect, options and business rules; tests are evidence, not proof of
+  correctness for every input.
   "production-ready for typical CSV workflows with security-first
   defaults." Safety-critical (avionics, medical, financial
   settlement) consumers should treat this paragraph as a yellow flag

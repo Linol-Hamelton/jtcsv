@@ -1,5 +1,5 @@
 # Next.js App Router integration
-Current version: 3.1.0
+Prepared for jtcsv 6.0 (check npm before installing)
 
 ## Problem
 Parse CSV uploads in a Next.js app and return JSON for UI rendering.

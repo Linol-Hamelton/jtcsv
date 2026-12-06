@@ -1,5 +1,5 @@
 # Recipe 01: Upload CSV, parse, and render a table
-Current version: 3.1.0
+Prepared for jtcsv 6.0 (check npm before installing)
 
 ## Goal
 Let a user upload a CSV file in the browser, parse it, and render a simple HTML table.

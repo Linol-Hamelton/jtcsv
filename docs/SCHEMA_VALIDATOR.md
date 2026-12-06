@@ -56,6 +56,12 @@ const schema = require('jtcsv/schema');
 
 ### Node.js (csvToJson)
 
+Node batch, iterator and Transform parsing validate normalized values using
+effective headers (after `renameMap`), then apply schema formatting, then user
+row transforms. `schema` disables fast paths that cannot preserve this order.
+Browser parsing rejects `schema` explicitly; apply your application validator
+there instead of assuming Node-only functionality is available.
+
 ```js
 const { csvToJson } = require('jtcsv');
 
@@ -67,7 +73,7 @@ const schema = {
   required: ['id']
 };
 
-const rows = csvToJson(csvText, { schema });
+const rows = csvToJson(csvText, { schema, parseNumbers: true });
 ```
 
 ### Streaming (createCsvToJsonStream)
@@ -75,7 +81,7 @@ const rows = csvToJson(csvText, { schema });
 ```js
 const { createCsvToJsonStream } = require('jtcsv');
 
-const stream = createCsvToJsonStream({ schema });
+const stream = createCsvToJsonStream({ schema, parseNumbers: true });
 readable.pipe(stream).on('data', (row) => {
   // row is validated and formatted
 });
@@ -84,12 +90,31 @@ readable.pipe(stream).on('data', (row) => {
 ### CLI
 
 ```bash
-jtcsv csv-to-json input.csv output.json --schema ./schema.json
+jtcsv csv-to-json input.csv output.json --schema ./schema.json --parse-numbers
 ```
 
 ## Behavior Notes
 
 - Validation errors are thrown as `ValidationError`.
+- Required fields are checked even when the column is absent. `false` and `0`
+  are values, not missing fields. Number/boolean coercion is opt-in before validation.
+- Node row errors follow `onError: 'throw' | 'skip' | 'warn'`; configuration,
+  duplicate-header and safety-limit errors must not be hidden by recovery.
+- `schema` and heuristic `repairRowShifts` cannot be combined.
+- Caller patterns are limited to 4,096 UTF-16 code units. Compilation and each
+  match run in a private Node VM context with a 25 ms execution deadline. A
+  timeout throws fatal `ConfigurationError` with `context.reason:
+  'SCHEMA_PATTERN_TIMEOUT'`, field/path and budget metadata; it is not a bad-row
+  error that `skip`/`warn` can suppress. Oversized patterns report
+  `SCHEMA_PATTERN_TOO_LONG` before parsing rows.
+- The VM is an interruptible regex execution boundary, not a sandbox for user
+  code. No user JavaScript is interpolated into its constant script. Contexts
+  are reused, but the per-match guard has overhead; high-volume imports should
+  prefer simple type/range constraints when a pattern is unnecessary.
+- `applySchemaValidation` collects validation failures only; unexpected getters,
+  formatters and write errors propagate. Its async helper currently runs the
+  same sequential logic and does not advertise worker parallelism or event-loop
+  offloading. Inputs of 1,000 and 1,001 rows have identical semantics.
 - `format` can normalize values (for example, `email` lowercases and trims).
 - The schema validator is a pragmatic subset of JSON Schema and is not a full JSON Schema engine.
 

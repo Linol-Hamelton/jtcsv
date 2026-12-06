@@ -29,10 +29,7 @@
     "csv-to-json.ts",
     "json-to-csv.ts",
     "stream-*.ts",
-    "errors.ts",
-    "schema.d.ts",
-    "browser.d.ts",
-    "workers.d.ts"
+    "errors.ts"
   ],
   "exclude": [
     "node_modules",

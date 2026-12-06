@@ -1,20 +1,34 @@
-// Plugin system example
-// Run from repo root after `npm run build`
-const { create } = require('../../dist/src/index-with-plugins.js');
+/* eslint-disable @typescript-eslint/no-require-imports -- Standalone CommonJS example. */
+// Node.js CommonJS: the plugin-enabled API is separate from the core API.
+const assert = require('node:assert/strict');
+const { create } = require('jtcsv/plugins');
 
-const jtcsv = create();
+async function main() {
+  const jtcsv = create();
 
-jtcsv.use('uppercase-name', {
-  name: 'uppercase-name',
-  version: '1.0.0',
-  transformRow: (row) => ({
-    ...row,
-    name: String(row.name || '').toUpperCase()
-  })
-});
+  // Plugin hooks transform operation results, not a top-level transformRow.
+  jtcsv.use('uppercase-name', {
+    name: 'uppercase-name',
+    version: '1.0.0',
+    hooks: {
+      'after:csvToJson': (rows) => rows.map((row) => ({
+        ...row,
+        name: String(row.name || '').toUpperCase()
+      }))
+    }
+  });
 
-const csv = `id,name
+  const csv = `id,name
 1,Jane
 2,John`;
-const rows = jtcsv.csvToJson(csv, { delimiter: ',' });
-console.log(rows);
+  // Plugin-enabled conversion is asynchronous, unlike the core csvToJson.
+  const rows = await jtcsv.csvToJson(csv, { delimiter: ',', parseNumbers: true });
+  assert.deepEqual(rows, [{ id: 1, name: 'JANE' }, { id: 2, name: 'JOHN' }]);
+  console.log(rows);
+  console.log('ok');
+}
+
+main().catch((error) => {
+  console.error(error);
+  process.exitCode = 1;
+});

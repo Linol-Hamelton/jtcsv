@@ -2,7 +2,11 @@ export function isEmail(value: string): boolean {
   if (typeof value !== 'string') {
     return false;
   }
-  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim());
+  const email = value.trim();
+  const at = email.indexOf('@');
+  const dot = email.indexOf('.', at + 2);
+  return at > 0 && at === email.lastIndexOf('@') && dot !== -1
+    && dot < email.length - 1 && !/\s/.test(email);
 }
 
 export function isUrl(value: string): boolean {

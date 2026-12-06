@@ -1,5 +1,5 @@
 # Recipe 05: Performance for large files
-Current version: 3.1.0
+Prepared for jtcsv 6.0 (check npm before installing)
 
 ## Goal
 Process large CSV files without blowing memory.

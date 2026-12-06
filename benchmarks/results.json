@@ -1,107 +1,107 @@
 [
   {
-    "name": "jtcsv (fastPath) — small (10K)",
+    "name": "jtcsv — plain (100000 rows)",
     "unit": "ms",
-    "value": 14.47,
-    "range": "± 4.3 ms",
-    "extra": "rows=10000, csv=0.5MB, samples=5"
+    "value": 105.4417,
+    "range": "98.65..139.38 ms",
+    "extra": "{\"comparatorRevision\":2,\"fixture\":\"plain\",\"rows\":100000,\"columns\":6,\"csvBytes\":5925852,\"samples\":3,\"outputShape\":\"object-rows; string|null cells; empty-to-null projection\",\"runtime\":{\"node\":\"v24.20.0\",\"v8\":\"13.6.233.17-node.53\",\"platform\":\"win32\",\"arch\":\"x64\",\"cpu\":\"AMD Ryzen 9 5950X 16-Core Processor            \",\"gcExposed\":true,\"execArgv\":[\"--expose-gc\",\"--max-old-space-size=4096\"],\"versions\":{\"jtcsv\":\"5.0.0\",\"papaparse\":\"5.5.3\",\"csv-parse\":\"6.2.1\",\"fast-csv\":\"5.0.5\"},\"distSha256\":\"d0a59d83ff42d175add5b771f115952360cd76ab98c9a0e3d8d120920df0b6be\",\"buildSourceSha256\":\"61fcc9a265c7d014b1e19980581d61fab07f2cf4dacec42af2b04efe108b1eeb\",\"buildArtifactsSha256\":\"a54e9c086d8ddb86d949fa474e1c70e98fedc8431326dd60070aa6c853c39ac9\"}}"
   },
   {
-    "name": "papaparse — small (10K)",
+    "name": "jtcsv (fastPath) — plain (100000 rows)",
     "unit": "ms",
-    "value": 17.49,
-    "range": "± 2.9 ms",
-    "extra": "rows=10000, csv=0.5MB, samples=5"
+    "value": 55.6043,
+    "range": "52.84..59.23 ms",
+    "extra": "{\"comparatorRevision\":2,\"fixture\":\"plain\",\"rows\":100000,\"columns\":6,\"csvBytes\":5925852,\"samples\":3,\"outputShape\":\"object-rows; string|null cells; empty-to-null projection\",\"runtime\":{\"node\":\"v24.20.0\",\"v8\":\"13.6.233.17-node.53\",\"platform\":\"win32\",\"arch\":\"x64\",\"cpu\":\"AMD Ryzen 9 5950X 16-Core Processor            \",\"gcExposed\":true,\"execArgv\":[\"--expose-gc\",\"--max-old-space-size=4096\"],\"versions\":{\"jtcsv\":\"5.0.0\",\"papaparse\":\"5.5.3\",\"csv-parse\":\"6.2.1\",\"fast-csv\":\"5.0.5\"},\"distSha256\":\"d0a59d83ff42d175add5b771f115952360cd76ab98c9a0e3d8d120920df0b6be\",\"buildSourceSha256\":\"61fcc9a265c7d014b1e19980581d61fab07f2cf4dacec42af2b04efe108b1eeb\",\"buildArtifactsSha256\":\"a54e9c086d8ddb86d949fa474e1c70e98fedc8431326dd60070aa6c853c39ac9\"}}"
   },
   {
-    "name": "jtcsv — small (10K)",
+    "name": "papaparse — plain (100000 rows)",
     "unit": "ms",
-    "value": 25.66,
-    "range": "± 11.0 ms",
-    "extra": "rows=10000, csv=0.5MB, samples=5"
+    "value": 83.3437,
+    "range": "79.39..84.05 ms",
+    "extra": "{\"comparatorRevision\":2,\"fixture\":\"plain\",\"rows\":100000,\"columns\":6,\"csvBytes\":5925852,\"samples\":3,\"outputShape\":\"object-rows; string|null cells; empty-to-null projection\",\"runtime\":{\"node\":\"v24.20.0\",\"v8\":\"13.6.233.17-node.53\",\"platform\":\"win32\",\"arch\":\"x64\",\"cpu\":\"AMD Ryzen 9 5950X 16-Core Processor            \",\"gcExposed\":true,\"execArgv\":[\"--expose-gc\",\"--max-old-space-size=4096\"],\"versions\":{\"jtcsv\":\"5.0.0\",\"papaparse\":\"5.5.3\",\"csv-parse\":\"6.2.1\",\"fast-csv\":\"5.0.5\"},\"distSha256\":\"d0a59d83ff42d175add5b771f115952360cd76ab98c9a0e3d8d120920df0b6be\",\"buildSourceSha256\":\"61fcc9a265c7d014b1e19980581d61fab07f2cf4dacec42af2b04efe108b1eeb\",\"buildArtifactsSha256\":\"a54e9c086d8ddb86d949fa474e1c70e98fedc8431326dd60070aa6c853c39ac9\"}}"
   },
   {
-    "name": "fast-csv — small (10K)",
+    "name": "csv-parse — plain (100000 rows)",
     "unit": "ms",
-    "value": 42.03,
-    "range": "± 5.7 ms",
-    "extra": "rows=10000, csv=0.5MB, samples=5"
+    "value": 259.3323,
+    "range": "229.07..277.20 ms",
+    "extra": "{\"comparatorRevision\":2,\"fixture\":\"plain\",\"rows\":100000,\"columns\":6,\"csvBytes\":5925852,\"samples\":3,\"outputShape\":\"object-rows; string|null cells; empty-to-null projection\",\"runtime\":{\"node\":\"v24.20.0\",\"v8\":\"13.6.233.17-node.53\",\"platform\":\"win32\",\"arch\":\"x64\",\"cpu\":\"AMD Ryzen 9 5950X 16-Core Processor            \",\"gcExposed\":true,\"execArgv\":[\"--expose-gc\",\"--max-old-space-size=4096\"],\"versions\":{\"jtcsv\":\"5.0.0\",\"papaparse\":\"5.5.3\",\"csv-parse\":\"6.2.1\",\"fast-csv\":\"5.0.5\"},\"distSha256\":\"d0a59d83ff42d175add5b771f115952360cd76ab98c9a0e3d8d120920df0b6be\",\"buildSourceSha256\":\"61fcc9a265c7d014b1e19980581d61fab07f2cf4dacec42af2b04efe108b1eeb\",\"buildArtifactsSha256\":\"a54e9c086d8ddb86d949fa474e1c70e98fedc8431326dd60070aa6c853c39ac9\"}}"
   },
   {
-    "name": "csv-parse — small (10K)",
+    "name": "fast-csv — plain (100000 rows)",
     "unit": "ms",
-    "value": 46.12,
-    "range": "± 9.6 ms",
-    "extra": "rows=10000, csv=0.5MB, samples=5"
+    "value": 491.927,
+    "range": "375.61..517.66 ms",
+    "extra": "{\"comparatorRevision\":2,\"fixture\":\"plain\",\"rows\":100000,\"columns\":6,\"csvBytes\":5925852,\"samples\":3,\"outputShape\":\"object-rows; string|null cells; empty-to-null projection\",\"runtime\":{\"node\":\"v24.20.0\",\"v8\":\"13.6.233.17-node.53\",\"platform\":\"win32\",\"arch\":\"x64\",\"cpu\":\"AMD Ryzen 9 5950X 16-Core Processor            \",\"gcExposed\":true,\"execArgv\":[\"--expose-gc\",\"--max-old-space-size=4096\"],\"versions\":{\"jtcsv\":\"5.0.0\",\"papaparse\":\"5.5.3\",\"csv-parse\":\"6.2.1\",\"fast-csv\":\"5.0.5\"},\"distSha256\":\"d0a59d83ff42d175add5b771f115952360cd76ab98c9a0e3d8d120920df0b6be\",\"buildSourceSha256\":\"61fcc9a265c7d014b1e19980581d61fab07f2cf4dacec42af2b04efe108b1eeb\",\"buildArtifactsSha256\":\"a54e9c086d8ddb86d949fa474e1c70e98fedc8431326dd60070aa6c853c39ac9\"}}"
   },
   {
-    "name": "jtcsv (fastPath) — medium (100K)",
+    "name": "jtcsv — quoted-multiline (100000 rows)",
     "unit": "ms",
-    "value": 82.58,
-    "range": "± 6.6 ms",
-    "extra": "rows=100000, csv=5.6MB, samples=5"
+    "value": 190.0433,
+    "range": "183.29..249.37 ms",
+    "extra": "{\"comparatorRevision\":2,\"fixture\":\"quoted-multiline\",\"rows\":100000,\"columns\":5,\"csvBytes\":7934258,\"samples\":3,\"outputShape\":\"object-rows; string|null cells; empty-to-null projection\",\"runtime\":{\"node\":\"v24.20.0\",\"v8\":\"13.6.233.17-node.53\",\"platform\":\"win32\",\"arch\":\"x64\",\"cpu\":\"AMD Ryzen 9 5950X 16-Core Processor            \",\"gcExposed\":true,\"execArgv\":[\"--expose-gc\",\"--max-old-space-size=4096\"],\"versions\":{\"jtcsv\":\"5.0.0\",\"papaparse\":\"5.5.3\",\"csv-parse\":\"6.2.1\",\"fast-csv\":\"5.0.5\"},\"distSha256\":\"d0a59d83ff42d175add5b771f115952360cd76ab98c9a0e3d8d120920df0b6be\",\"buildSourceSha256\":\"61fcc9a265c7d014b1e19980581d61fab07f2cf4dacec42af2b04efe108b1eeb\",\"buildArtifactsSha256\":\"a54e9c086d8ddb86d949fa474e1c70e98fedc8431326dd60070aa6c853c39ac9\"}}"
   },
   {
-    "name": "papaparse — medium (100K)",
+    "name": "jtcsv (fastPath) — quoted-multiline (100000 rows)",
     "unit": "ms",
-    "value": 148.7,
-    "range": "± 14.1 ms",
-    "extra": "rows=100000, csv=5.6MB, samples=5"
+    "value": 187.1034,
+    "range": "176.17..220.94 ms",
+    "extra": "{\"comparatorRevision\":2,\"fixture\":\"quoted-multiline\",\"rows\":100000,\"columns\":5,\"csvBytes\":7934258,\"samples\":3,\"outputShape\":\"object-rows; string|null cells; empty-to-null projection\",\"runtime\":{\"node\":\"v24.20.0\",\"v8\":\"13.6.233.17-node.53\",\"platform\":\"win32\",\"arch\":\"x64\",\"cpu\":\"AMD Ryzen 9 5950X 16-Core Processor            \",\"gcExposed\":true,\"execArgv\":[\"--expose-gc\",\"--max-old-space-size=4096\"],\"versions\":{\"jtcsv\":\"5.0.0\",\"papaparse\":\"5.5.3\",\"csv-parse\":\"6.2.1\",\"fast-csv\":\"5.0.5\"},\"distSha256\":\"d0a59d83ff42d175add5b771f115952360cd76ab98c9a0e3d8d120920df0b6be\",\"buildSourceSha256\":\"61fcc9a265c7d014b1e19980581d61fab07f2cf4dacec42af2b04efe108b1eeb\",\"buildArtifactsSha256\":\"a54e9c086d8ddb86d949fa474e1c70e98fedc8431326dd60070aa6c853c39ac9\"}}"
   },
   {
-    "name": "jtcsv — medium (100K)",
+    "name": "papaparse — quoted-multiline (100000 rows)",
     "unit": "ms",
-    "value": 188.46,
-    "range": "± 16.9 ms",
-    "extra": "rows=100000, csv=5.6MB, samples=5"
+    "value": 163.7718,
+    "range": "144.18..166.06 ms",
+    "extra": "{\"comparatorRevision\":2,\"fixture\":\"quoted-multiline\",\"rows\":100000,\"columns\":5,\"csvBytes\":7934258,\"samples\":3,\"outputShape\":\"object-rows; string|null cells; empty-to-null projection\",\"runtime\":{\"node\":\"v24.20.0\",\"v8\":\"13.6.233.17-node.53\",\"platform\":\"win32\",\"arch\":\"x64\",\"cpu\":\"AMD Ryzen 9 5950X 16-Core Processor            \",\"gcExposed\":true,\"execArgv\":[\"--expose-gc\",\"--max-old-space-size=4096\"],\"versions\":{\"jtcsv\":\"5.0.0\",\"papaparse\":\"5.5.3\",\"csv-parse\":\"6.2.1\",\"fast-csv\":\"5.0.5\"},\"distSha256\":\"d0a59d83ff42d175add5b771f115952360cd76ab98c9a0e3d8d120920df0b6be\",\"buildSourceSha256\":\"61fcc9a265c7d014b1e19980581d61fab07f2cf4dacec42af2b04efe108b1eeb\",\"buildArtifactsSha256\":\"a54e9c086d8ddb86d949fa474e1c70e98fedc8431326dd60070aa6c853c39ac9\"}}"
   },
   {
-    "name": "csv-parse — medium (100K)",
+    "name": "csv-parse — quoted-multiline (100000 rows)",
     "unit": "ms",
-    "value": 259.63,
-    "range": "± 24.9 ms",
-    "extra": "rows=100000, csv=5.6MB, samples=5"
+    "value": 275.5644,
+    "range": "268.55..325.44 ms",
+    "extra": "{\"comparatorRevision\":2,\"fixture\":\"quoted-multiline\",\"rows\":100000,\"columns\":5,\"csvBytes\":7934258,\"samples\":3,\"outputShape\":\"object-rows; string|null cells; empty-to-null projection\",\"runtime\":{\"node\":\"v24.20.0\",\"v8\":\"13.6.233.17-node.53\",\"platform\":\"win32\",\"arch\":\"x64\",\"cpu\":\"AMD Ryzen 9 5950X 16-Core Processor            \",\"gcExposed\":true,\"execArgv\":[\"--expose-gc\",\"--max-old-space-size=4096\"],\"versions\":{\"jtcsv\":\"5.0.0\",\"papaparse\":\"5.5.3\",\"csv-parse\":\"6.2.1\",\"fast-csv\":\"5.0.5\"},\"distSha256\":\"d0a59d83ff42d175add5b771f115952360cd76ab98c9a0e3d8d120920df0b6be\",\"buildSourceSha256\":\"61fcc9a265c7d014b1e19980581d61fab07f2cf4dacec42af2b04efe108b1eeb\",\"buildArtifactsSha256\":\"a54e9c086d8ddb86d949fa474e1c70e98fedc8431326dd60070aa6c853c39ac9\"}}"
   },
   {
-    "name": "fast-csv — medium (100K)",
+    "name": "fast-csv — quoted-multiline (100000 rows)",
     "unit": "ms",
-    "value": 339.22,
-    "range": "± 56.7 ms",
-    "extra": "rows=100000, csv=5.6MB, samples=5"
+    "value": 591.7245,
+    "range": "566.21..607.98 ms",
+    "extra": "{\"comparatorRevision\":2,\"fixture\":\"quoted-multiline\",\"rows\":100000,\"columns\":5,\"csvBytes\":7934258,\"samples\":3,\"outputShape\":\"object-rows; string|null cells; empty-to-null projection\",\"runtime\":{\"node\":\"v24.20.0\",\"v8\":\"13.6.233.17-node.53\",\"platform\":\"win32\",\"arch\":\"x64\",\"cpu\":\"AMD Ryzen 9 5950X 16-Core Processor            \",\"gcExposed\":true,\"execArgv\":[\"--expose-gc\",\"--max-old-space-size=4096\"],\"versions\":{\"jtcsv\":\"5.0.0\",\"papaparse\":\"5.5.3\",\"csv-parse\":\"6.2.1\",\"fast-csv\":\"5.0.5\"},\"distSha256\":\"d0a59d83ff42d175add5b771f115952360cd76ab98c9a0e3d8d120920df0b6be\",\"buildSourceSha256\":\"61fcc9a265c7d014b1e19980581d61fab07f2cf4dacec42af2b04efe108b1eeb\",\"buildArtifactsSha256\":\"a54e9c086d8ddb86d949fa474e1c70e98fedc8431326dd60070aa6c853c39ac9\"}}"
   },
   {
-    "name": "jtcsv (fastPath) — large (1M)",
+    "name": "jtcsv — wide-empty (100000 rows)",
     "unit": "ms",
-    "value": 835.64,
-    "range": "± 45.6 ms",
-    "extra": "rows=1000000, csv=60.3MB, samples=5"
+    "value": 299.1305,
+    "range": "262.86..314.88 ms",
+    "extra": "{\"comparatorRevision\":2,\"fixture\":\"wide-empty\",\"rows\":100000,\"columns\":16,\"csvBytes\":11017717,\"samples\":3,\"outputShape\":\"object-rows; string|null cells; empty-to-null projection\",\"runtime\":{\"node\":\"v24.20.0\",\"v8\":\"13.6.233.17-node.53\",\"platform\":\"win32\",\"arch\":\"x64\",\"cpu\":\"AMD Ryzen 9 5950X 16-Core Processor            \",\"gcExposed\":true,\"execArgv\":[\"--expose-gc\",\"--max-old-space-size=4096\"],\"versions\":{\"jtcsv\":\"5.0.0\",\"papaparse\":\"5.5.3\",\"csv-parse\":\"6.2.1\",\"fast-csv\":\"5.0.5\"},\"distSha256\":\"d0a59d83ff42d175add5b771f115952360cd76ab98c9a0e3d8d120920df0b6be\",\"buildSourceSha256\":\"61fcc9a265c7d014b1e19980581d61fab07f2cf4dacec42af2b04efe108b1eeb\",\"buildArtifactsSha256\":\"a54e9c086d8ddb86d949fa474e1c70e98fedc8431326dd60070aa6c853c39ac9\"}}"
   },
   {
-    "name": "papaparse — large (1M)",
+    "name": "jtcsv (fastPath) — wide-empty (100000 rows)",
     "unit": "ms",
-    "value": 1751.52,
-    "range": "± 76.9 ms",
-    "extra": "rows=1000000, csv=60.3MB, samples=5"
+    "value": 152.1296,
+    "range": "135.02..195.04 ms",
+    "extra": "{\"comparatorRevision\":2,\"fixture\":\"wide-empty\",\"rows\":100000,\"columns\":16,\"csvBytes\":11017717,\"samples\":3,\"outputShape\":\"object-rows; string|null cells; empty-to-null projection\",\"runtime\":{\"node\":\"v24.20.0\",\"v8\":\"13.6.233.17-node.53\",\"platform\":\"win32\",\"arch\":\"x64\",\"cpu\":\"AMD Ryzen 9 5950X 16-Core Processor            \",\"gcExposed\":true,\"execArgv\":[\"--expose-gc\",\"--max-old-space-size=4096\"],\"versions\":{\"jtcsv\":\"5.0.0\",\"papaparse\":\"5.5.3\",\"csv-parse\":\"6.2.1\",\"fast-csv\":\"5.0.5\"},\"distSha256\":\"d0a59d83ff42d175add5b771f115952360cd76ab98c9a0e3d8d120920df0b6be\",\"buildSourceSha256\":\"61fcc9a265c7d014b1e19980581d61fab07f2cf4dacec42af2b04efe108b1eeb\",\"buildArtifactsSha256\":\"a54e9c086d8ddb86d949fa474e1c70e98fedc8431326dd60070aa6c853c39ac9\"}}"
   },
   {
-    "name": "jtcsv — large (1M)",
+    "name": "papaparse — wide-empty (100000 rows)",
     "unit": "ms",
-    "value": 1857.85,
-    "range": "± 151.2 ms",
-    "extra": "rows=1000000, csv=60.3MB, samples=5"
+    "value": 240.3201,
+    "range": "228.86..278.74 ms",
+    "extra": "{\"comparatorRevision\":2,\"fixture\":\"wide-empty\",\"rows\":100000,\"columns\":16,\"csvBytes\":11017717,\"samples\":3,\"outputShape\":\"object-rows; string|null cells; empty-to-null projection\",\"runtime\":{\"node\":\"v24.20.0\",\"v8\":\"13.6.233.17-node.53\",\"platform\":\"win32\",\"arch\":\"x64\",\"cpu\":\"AMD Ryzen 9 5950X 16-Core Processor            \",\"gcExposed\":true,\"execArgv\":[\"--expose-gc\",\"--max-old-space-size=4096\"],\"versions\":{\"jtcsv\":\"5.0.0\",\"papaparse\":\"5.5.3\",\"csv-parse\":\"6.2.1\",\"fast-csv\":\"5.0.5\"},\"distSha256\":\"d0a59d83ff42d175add5b771f115952360cd76ab98c9a0e3d8d120920df0b6be\",\"buildSourceSha256\":\"61fcc9a265c7d014b1e19980581d61fab07f2cf4dacec42af2b04efe108b1eeb\",\"buildArtifactsSha256\":\"a54e9c086d8ddb86d949fa474e1c70e98fedc8431326dd60070aa6c853c39ac9\"}}"
   },
   {
-    "name": "csv-parse — large (1M)",
+    "name": "csv-parse — wide-empty (100000 rows)",
     "unit": "ms",
-    "value": 2658.5,
-    "range": "± 476.7 ms",
-    "extra": "rows=1000000, csv=60.3MB, samples=5"
+    "value": 515.7259,
+    "range": "467.67..565.40 ms",
+    "extra": "{\"comparatorRevision\":2,\"fixture\":\"wide-empty\",\"rows\":100000,\"columns\":16,\"csvBytes\":11017717,\"samples\":3,\"outputShape\":\"object-rows; string|null cells; empty-to-null projection\",\"runtime\":{\"node\":\"v24.20.0\",\"v8\":\"13.6.233.17-node.53\",\"platform\":\"win32\",\"arch\":\"x64\",\"cpu\":\"AMD Ryzen 9 5950X 16-Core Processor            \",\"gcExposed\":true,\"execArgv\":[\"--expose-gc\",\"--max-old-space-size=4096\"],\"versions\":{\"jtcsv\":\"5.0.0\",\"papaparse\":\"5.5.3\",\"csv-parse\":\"6.2.1\",\"fast-csv\":\"5.0.5\"},\"distSha256\":\"d0a59d83ff42d175add5b771f115952360cd76ab98c9a0e3d8d120920df0b6be\",\"buildSourceSha256\":\"61fcc9a265c7d014b1e19980581d61fab07f2cf4dacec42af2b04efe108b1eeb\",\"buildArtifactsSha256\":\"a54e9c086d8ddb86d949fa474e1c70e98fedc8431326dd60070aa6c853c39ac9\"}}"
   },
   {
-    "name": "fast-csv — large (1M)",
+    "name": "fast-csv — wide-empty (100000 rows)",
     "unit": "ms",
-    "value": 3490.65,
-    "range": "± 327.8 ms",
-    "extra": "rows=1000000, csv=60.3MB, samples=5"
+    "value": 930.0148,
+    "range": "918.63..948.82 ms",
+    "extra": "{\"comparatorRevision\":2,\"fixture\":\"wide-empty\",\"rows\":100000,\"columns\":16,\"csvBytes\":11017717,\"samples\":3,\"outputShape\":\"object-rows; string|null cells; empty-to-null projection\",\"runtime\":{\"node\":\"v24.20.0\",\"v8\":\"13.6.233.17-node.53\",\"platform\":\"win32\",\"arch\":\"x64\",\"cpu\":\"AMD Ryzen 9 5950X 16-Core Processor            \",\"gcExposed\":true,\"execArgv\":[\"--expose-gc\",\"--max-old-space-size=4096\"],\"versions\":{\"jtcsv\":\"5.0.0\",\"papaparse\":\"5.5.3\",\"csv-parse\":\"6.2.1\",\"fast-csv\":\"5.0.5\"},\"distSha256\":\"d0a59d83ff42d175add5b771f115952360cd76ab98c9a0e3d8d120920df0b6be\",\"buildSourceSha256\":\"61fcc9a265c7d014b1e19980581d61fab07f2cf4dacec42af2b04efe108b1eeb\",\"buildArtifactsSha256\":\"a54e9c086d8ddb86d949fa474e1c70e98fedc8431326dd60070aa6c853c39ac9\"}}"
   }
 ]

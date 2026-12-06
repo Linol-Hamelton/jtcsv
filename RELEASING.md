@@ -1,439 +1,292 @@
-# Releasing jtcsv
+# Releasing JTCSV
 
-Releases are managed by [changesets](https://github.com/changesets/changesets).
-Releases cut through CI are signed with
-[npm provenance](https://docs.npmjs.com/generating-provenance-statements).
+This is the current release procedure for the six public packages in this
+repository. It replaces historical 3.2/@jtcsv release instructions. Changing
+versions, committing, publishing, tagging, deprecating or removing a release
+requires an explicit operator decision; verification commands do none of these.
 
-> **No published version carries a provenance attestation yet.** Checked
-> against the registry on 12 Aug 2026: 3.1.1, 3.2.0, 3.2.1 and 3.3.0 all
-> report `attestations: none`. (The `signatures: 1` every version shows is
-> the registry's own signature, which is unrelated.) 3.3.0 was published
-> from a workstation because the CI token had no write permission, and
-> provenance requires the OIDC token only a CI runner can mint. The
-> workflow is wired correctly — `id-token: write` plus
-> `NPM_CONFIG_PROVENANCE: 'true'` — so the first successful CI publish will
-> attach one. Until then, do not claim provenance in user-facing copy.
+## Current State And Compatibility
 
-## Day-to-day: recording an intent
+The registry latest checked during the December2026 audit is `jtcsv@5.0.0`.
+The current working tree prepares core6.0.0, codemod0.3.0, engine4.4.0,
+Excel4.0.0 and React/Vue2.0.0. Passing local checks does not mean these versions
+are published. Registry latest5.0.0 is a historical published baseline, not the
+version staged in the source anymore.
 
-When you make a change a consumer would care about (new API, bug fix,
-deprecation), record a changeset alongside the PR:
+Before choosing release versions, review the actual compatibility changes:
+
+- Root conversion has no mandatory third-party runtime dependencies. The CLI's
+  optional `tinyglobby` installs by default unless omitted.
+- Previously accepted no-op options can now reject explicitly. Consult the
+  runtime-options table and API tests rather than assuming every change is patch-safe.
+- Vue's supported peer floor is now3.5.42 because older matching server-renderer
+  versions trigger GHSA-g2v6-rqmx-r4w6. This is a breaking peer restriction.
+- The Excel adapter has a direct exact dependency on the new local
+  `jtcsv-exceljs@4.4.0`, not an automatically installed official ExcelJS peer.
+  An application's separate official `exceljs` import is not the same module.
+- Node18.17+ workbook/CSV/streaming APIs are preserved in the security backport;
+  stale upstream browser `dist/*` bundles and arbitrary native-zlib controls are
+  not supplied. Supported ZIP options and types are explicit.
+- Deprecated aliases remain in6.0. No removal version is scheduled; a future
+  major must announce a migration before removal.
+
+Do not silently package these compatibility restrictions as an ordinary patch.
+Local manifest versions and changelogs are now prepared; no publication has been
+performed. The supported runtime matrix is Node18.17/20/22/24. Release tooling
+uses Node24/npm11, independently of public runtime support.
+
+## Public Package Boundaries
+
+| Package | Role |
+|---|---|
+| `jtcsv` | Core, CLI, Node/browser entries and import inspection |
+| `jtcsv-codemod` | Explicitly supported source migrations |
+| `jtcsv-exceljs` | Source-provenanced Node ExcelJS security backport |
+| `jtcsv-excel` | Excel integration using the exact backport dependency |
+| `jtcsv-react` | Headless React helpers and checked import workflow |
+| `jtcsv-vue` | Vue helpers, plugin/directive and checked import workflow |
+
+Private `@jtcsv/*` workspaces are not public release targets. The `@jtcsv` npm
+scope is not assumed to be owned by this project. Check actual ownership and
+trusted-publisher configuration separately for every intended public package.
+
+## Record And Review Release Intent
+
+Record consumer-visible changes using the repository's Changesets configuration,
+then review their bump levels and peer/dependency implications. Only run version
+application, commits and publication after the operator has authorized them.
+
+For this prepared release, the six versions/changelogs and internal dependencies
+have already been applied explicitly. There are no pending changesets. Do not
+run `changeset version` or add duplicate bump intents merely to silence
+`changeset status` while the worktree is dirty; that would create a different
+release. Private workspaces remain excluded from publication, with peers aligned
+to the staged core major for workspace graph validation.
+
+`npm run release:version` applies version intents; it is a mutating release step,
+not a validation command. After it runs, inspect versions, changelogs, exact
+internal dependency versions and the planned dist-tag before building again.
+Use the resulting exact version in post-publish verification, not an old example
+number copied from documentation.
+
+### Stable And Prerelease Channels
+
+Stable versions use `latest`. This repository's explicit prerelease command
+publishes to `next`, so active `.changeset/pre.json` must have `mode: "pre"`,
+`tag: "next"`, and the version's first prerelease identifier must also be `next`.
+For example, `6.0.0-next.0` belongs to that channel. Other prerelease identifiers
+are still recognized as prereleases, but cannot silently use this `next` policy.
+
+`npm run prerelease:check` rejects invalid SemVer, any prerelease without matching
+state, stale/exit state, a stable version with lingering prerelease state, and a
+mismatched tag. Build metadata alone, such as `5.0.1+build.2`, is not a prerelease.
+It does not inspect or modify live npm dist-tags. Do not bypass the guard by
+renaming a prerelease or weakening the allowed tag during publication.
+Stable/beta commands additionally call the guard with `--channel=stable` or
+`--channel=next` before building. Active Changesets pre mode supplies its own
+`next` tag: do not also pass `changeset publish --tag next`, which Changesets
+rejects while pre mode is active. The workflow's plain `changeset publish`
+likewise derives its prerelease tag from the reviewed state.
+
+## Build And Verify Before Publication
+
+Install locked development dependencies and the pinned browser binaries. Do not
+download or replace tools during a publish hook:
 
 ```bash
-npx changeset
-```
-
-The interactive prompt asks which packages are affected and at what
-bump level (`patch` / `minor` / `major`), then writes a markdown file
-to `.changeset/`. Commit that file along with the PR.
-
-## Cutting 3.2.0 manually
-
-The first 3.2.0 release is tracked by `.changeset/3-2-0-release.md`.
-
-> **Why minor on `jtcsv` but major on each `@jtcsv/*`?**
-> The sub-packages bump major because their `peerDependencies.jtcsv`
-> range changes from `^3.1.0 || ^4.0.0` to a tighter range — that's
-> breaking for any consumer pinned to an older jtcsv. The behavior of
-> the sub-package itself is unchanged. If you'd rather they stay 1.x,
-> edit `.changeset/3-2-0-release.md` to mark them `patch` instead.
-
-### Bash / sh / Linux / macOS
-
-```bash
-npx changeset status
-npm run release:version
-git diff
-git add -A && git commit -m "chore: version packages for 3.2.0"
-npm run build && npm test && npm run size && npm run tsc:check-strict:count
-npm run release:publish:signed     # cross-env NPM_CONFIG_PROVENANCE=true
-git tag jtcsv@3.2.0 && git push origin main --tags
-```
-
-### Windows PowerShell (5.1 or 7)
-
-PowerShell 5.1 doesn't have `&&`/`||` chain operators, and env vars are
-set with `$env:NAME = '…'` rather than the bash `NAME=… cmd` prefix:
-
-```powershell
-# 1. See what's pending
-npx changeset status
-
-# 2. Apply bumps + write CHANGELOG.md (consumes .changeset/*.md).
-#    NOTE: needs `$env:GITHUB_TOKEN` ONLY if your config uses
-#    @changesets/changelog-github (it doesn't by default — see
-#    .changeset/config.json).
-npm run release:version
-
-# 3. Review
-git diff
-
-# 4. Commit (chain via ; — every step is independent on success)
-git add -A
-git commit -m "chore: version packages for 3.2.0"
-
-# 5. Run all gates one more time. Use ';' between steps; if any fails,
-#    later ones still run, so check exit codes / status afterwards.
+node node_modules/playwright/cli.js install chromium firefox webkit
 npm run build
-npm test
-npm run size
-npm run tsc:check-strict:count
-
-# 6. Publish with provenance. Use the cross-platform script that wraps
-#    NPM_CONFIG_PROVENANCE=true via `cross-env` (works the same on PS,
-#    cmd, bash):
-npm run release:publish:signed
-
-# 7. Tag and push
-git tag jtcsv@3.2.0
-git push origin main --tags
+npm run prepublishOnly
+npm run verify:p1
+npm run examples:smoke
+npm run site:build
 ```
 
-### Pre-publish checklist
+CI installs browser system dependencies using Playwright's `--with-deps` option.
+These commands verify/build locally; they do not publish. Registry or audit
+transport failures fail closed. An offline artifact run does not replace audit.
 
-Before step 6 (`npm run release:publish`), make sure:
+### Immutable Build Checks
 
-1. **You're logged in to npm with publish access:**
-   ```bash
-   npm whoami           # should print your username
-   npm login            # if not, log in first
-   ```
-2. **`NPM_TOKEN` is NOT in scope locally** (it's a CI-only thing).
-   `npm publish` from your machine uses your `~/.npmrc` auth.
-3. **2FA is enabled on your npm account** — npm will prompt for a code.
-4. The Git working tree is clean (commit step 4 is done) and you're on
-   `main` (or whatever branch you intend to tag).
+Build synchronizes CLI/browser version constants, generates declarations and
+bundles, then records source/output fingerprints. `verify:build` rejects changed
+inputs, missing/modified outputs, and linked sources/artifacts. The read-only
+`verify:cli-version` rejects stale constants without repairing them during publish.
 
-### What gets published
+Publish hooks never clean or rebuild shared `dist`: Changesets may launch package
+publishes concurrently. Each companion delegates its prepublish hook to root
+validation, using `test:types:built` rather than declaration emission. Tests use
+isolated temporary paths. Do not edit/build the workspace during publication.
+Packaging respects npm9's prepare/ignore-scripts behavior and does not install
+Git hooks or change Git configuration. A stale build requires an explicit rebuild.
 
-`npm run release:publish` runs `changeset publish`, which iterates over
-every workspace package whose version was bumped in step 2 and runs
-`npm publish` against each. The order is deterministic (dependencies
-first), so `jtcsv` publishes before `@jtcsv/express-middleware` etc.
+### Installed Tarball Gate
 
-## Cutting from CI (the normal path)
+`npm run verify:packages -- --audit` packs all six public packages with lifecycle
+scripts disabled and installs their tarballs together outside the monorepo. It
+rejects workspace links, missing targets/assets, substituted packages and legacy
+Excel dependency nodes. It checks CJS/ESM calls, CLI, real Node/browser workers,
+Excel streaming/ZIP64, actual framework hooks and strict external NodeNext types.
+Build fingerprints are rechecked after consumers run.
 
-`.github/workflows/release.yml` does the above automatically:
+Production audit includes public runtime/peer dependencies, not development
+tooling. `--offline` is allowed for artifact checks only, never with `--audit`.
+The alternate `--frameworks=react19-vue35` profile checks exact React19.3.1 and
+minimum patched Vue3.5.42, separately from workspace React18.3.1. A successful
+audit is a time-specific advisory check, not proof of no unknown vulnerabilities.
 
-1. Push your changeset(s) to `main`.
-2. CI opens a PR titled "chore: version packages" with `npm run
-   release:version` already applied.
-3. Review the PR. Merge it.
-4. CI publishes every bumped package with `--provenance` and creates
-   a GitHub Release with the changelog body.
+### Excel Backport Ownership
 
-The CI flow uses `secrets.NPM_TOKEN` (an automation token with
-publish-access) and `id-token: write` (mints the Sigstore certificate
-per-publish). No other secrets are required.
+`verify:excel-backport` verifies175 source files against an immutable official
+ExcelJS4.4.0 inventory, integrity and commit, plus five explicit patches and the
+ZIP adapter hash/dependency manifest. The same check runs on the packed engine.
+Archiver, UUID8 and stale compiled bundles are not hidden in the distribution;
+ZIP uses pinned yazl and temporary files use patched tmp0.2.7.
 
-## What's in the 3.2.0 changeset
+Review changes to the backport before deliberately refreshing its manifest.
+Never record arbitrary source changes merely to pass CI. Retain the MIT license,
+upstream origin and patch provenance. Local source hashes are not npm build
+attestations and do not establish registry ownership.
 
-- `jtcsv`: minor — bundle diet, ES2022/Node 18, subpath imports,
-  worker threads, deprecation warnings, strict-TS ratchet.
-- `@jtcsv/express-middleware`, `@jtcsv/fastify`, `@jtcsv/nextjs`,
-  `@jtcsv/hono`, `@jtcsv/nestjs`: minor — peer-dep updated to
-  `^3.1.0 || ^4.0.0`, framework version ranges widened, provenance enabled.
-- `@jtcsv/excel`, `@jtcsv/tui`, `@jtcsv/validator`: minor — same
-  peer-dep + provenance treatment.
+For the first separately authorized engine release, verify name access and choose
+its prerelease/dist-tag policy explicitly. Ensure the exact engine dependency is
+available before releasing its adapter. Local installation of all six tarballs
+does not prove registry availability. Do not assume Changesets serializes every
+publish or makes a new exact dependency available atomically.
 
-`@jtcsv/codemod` is **not** in this changeset because it's a brand-new
-0.1.0 package that ships independently — its first publish is just
-`cd packages/jtcsv-codemod && npm publish --provenance` (or via the
-same CI release flow once it gets its own changeset).
+### P1 And P2 Gates
 
-## Verifying a release after publish
+`verify:p1` checks fingerprints, generated import/load workloads, real Chromium/
+Firefox/WebKit and the alternate installed-framework audit. Missing engines,
+console errors/warnings, failed cancellation/cleanup and stale results fail the
+gate. The browser bundle is generated in memory and does not modify shared dist.
 
-The automated check runs six diagnostics in one command:
+Load tests run actual built code under a128MiB Node heap; the larger bounded
+profile is `npm run verify:import:load -- --input-mib=128 --iterations=200`.
+Sampled RSS/heap and short repeatable soak are not an RSS ceiling or a guarantee
+for hours-long production workloads, physical devices or every browser version.
+
+`test:packages` begins with strict/noEmit adapter source checks. External installed
+declarations are checked independently; test transpilation cannot replace either.
+`examples:smoke` executes all documented embeds as well as typed recipes. Browser
+worker examples are distinct from Node worker_threads/file examples.
+
+Performance changes additionally require equivalent checked output and retained
+memory ownership. Use `BENCHMARKS.md` and preserved before/after artifact hashes;
+do not compare compact arrays with objects or omit validation to improve a score.
+
+## Prepare Immutable Publication Files
+
+After all quality/audit gates pass, create the ignored local staging parent and
+run `npm run release:prepare`. The output is `artifacts/npm-release` by default;
+its parent must exist, and the target must not already exist. Use a new explicit
+`--output=<local-path>` rather than overwriting previously reviewed artifacts.
+
+This command never publishes, installs or runs package lifecycle scripts. It
+packs the six built stable packages, checks tarball integrity and content manifests,
+rechecks source/build/backport identity and writes `release-plan.json` atomically
+with SHA-512/SHA-256/SHA-1 hashes and deterministic dependency order. Publication
+argv in that JSON is data for a separately authorized operator, not executed code.
+Validate the exact staged archives, not a second independently packed set:
+`npm run verify:packages -- --release-dir=artifacts/npm-release --audit`.
+The gate checks plan/build/tarball/file hashes before and after the isolated
+consumer, then exercises the same runtime/types/worker/framework checks.
+The dirty worktree/source commit is recorded honestly; a commit hash alone does
+not identify uncommitted changes. Preserve the staged tarballs and recorded hashes.
+The current preparation also has `artifacts/npm-release-checks.json`, a separate
+local QA record tied to the exact release-plan hash. It records successful checks
+and outstanding registry/authentication conditions; it is not a signed attestation
+and is deliberately outside the immutable six-tarball staging directory.
+
+Publish prerequisites must be available in the registry before dependents:
+
+1. Publish and verify `jtcsv@6.0.0`; codemod0.3.0 is independent.
+2. Publish and verify the first `jtcsv-exceljs@4.4.0`.
+3. Only then publish Excel4.0.0 and React/Vue2.0.0 against their exact reviewed
+   dependency/peer versions. Preserve the deterministic order in the plan.
+
+`npm run release:registry` is a read-only barrier before ordinary multi-package
+publication. It requires exact core/engine versions, repository and artifact
+metadata to exist at the public registry. It currently fails intentionally until
+the first prerequisites are actually published. Local installation of all six
+tarballs cannot satisfy this network requirement. First-release publication is
+sequential and separately authorized; do not rely on Changesets `Promise.all`.
+
+Staging does not prove registry version/name availability, package ownership,
+authentication, 2FA, trusted-publisher permissions or provenance. Local npm
+`whoami` returned ENEEDAUTH during preparation; no login or token changes were
+performed. That result is not a trusted-publisher permission test.
+
+## Publication And CI
+
+The release workflow requests provenance and runs gates before Changesets. Pushes
+may prepare version PRs, but actual publication now requires an explicit manual
+workflow dispatch with `publish:true`, after reviewing the prepared versions.
+A version PR or release workflow remains a consequential external action.
+`release:publish` and `release:publish:beta` execute actual npm publication after
+their checks; they are not smoke-test commands. First engine publication may
+require a staged operator procedure rather than the ordinary multi-package path.
+
+Set up npm trusted publishing for the correct repository/workflow/package and
+check the npm runtime supports it. Current npm documentation requires
+Node>=22.14 and npm>=11.5.1; the workflow uses Node24/npm11. Configure all six
+packages including the new engine, and explicitly verify direct `npm publish`
+permission: newly configured publishers may be stage-only and expire if their
+first successful publish does not occur within the registry's documented window.
+Do not treat a public404 or maintainer listing as authority to create a name.
+Token authentication and provenance are
+different mechanisms: do not infer missing/present provenance solely from the
+authentication fallback. Never display tokens or add them to source/commands.
+
+Registry latest5.0.0 had no `dist.attestations` when checked in December2026;
+registry signatures are a separate claim. A configured workflow does not prove
+the next release received an attestation. Verify actual metadata and attestation
+cryptography after publication before using provenance claims.
+
+## Verify The Published Artifact
+
+After a separately authorized publication, from the exact versioned source and
+fresh matching build:
 
 ```bash
-npm run verify:release           # uses package.json#version
-npm run verify:release 3.2.2     # check a specific version
+npm run verify:release
+node scripts/verify-release.js 6.0.0-next.0
 ```
 
-It checks:
+The explicit version must match local package/CLI/browser constants and changelog.
+The verifier obtains exact registry metadata, verifies downloaded tarball integrity
+and npm registry signatures, and compares packed local/remote contents by path,
+file bytes and executable mode, not approximate counts or sizes. It rejects
+unsafe paths/links/duplicates and bounded archive/transport violations, and never
+executes remote lifecycle scripts. Tar/gzip timestamps are not content identity.
 
-1. `npm view jtcsv@<v>` resolves — the version actually published.
-2. `dist.fileCount` and `dist.unpackedSize` match `npm pack --dry-run`
-   for the local working tree (±3 file slack, ±2 KB slack).
-3. `dist.signatures` is non-empty (Sigstore attestation present).
-4. `npm audit signatures jtcsv@<v>` exits 0 in a clean temp directory.
-5. `bin/jtcsv.ts` VERSION constant matches the version under test.
-6. `CHANGELOG.md` has a `## <v>` heading.
+`--require-provenance` requires supported provenance metadata; **metadata presence
+is not cryptographic attestation verification**. Registry ECDSA verification does
+not replace an independent Sigstore/SLSA verification for the intended build and
+repository. Treat the two results separately in release records.
 
-If all green: ship-it. If any fail: see "Rollback procedure" below.
+The modified local tree intentionally differs from already published5.0.0, so
+post-publish comparison of these two must fail. Do not weaken the verifier, bump
+metadata in memory or declare a release successful because shapes happen to match.
+Run consumer smoke/audit as well; exact archive identity alone does not establish
+correct functionality. Verify every published companion by its intended release
+procedure; the root post-publish command is not an all-packages publication report.
 
-Manual smoke test in a clean environment (5 min):
+## Handling A Failed Verification
 
-```bash
-mkdir /tmp/jtcsv-smoke && cd /tmp/jtcsv-smoke
-npm init -y
-npm install jtcsv
-node -e "const j = require('jtcsv'); console.log(j.csvToJson('a,b\\n1,2'))"
-# expected: [{ a: '1', b: '2' }]
-```
+Stop announcements and further publication, preserve the registry metadata,
+artifact hashes and logs, and identify whether the failure is network/auth,
+integrity/content mismatch, unsupported evidence or incorrect runtime behavior.
+A network failure is not proof of a bad release; a content mismatch is not fixed
+by accepting a size tolerance. Never execute an unexpected tarball to inspect it.
 
-The Sigstore transparency log entry for each package is linked from
-its npm page (the "provenance" pill below the version number).
+For consumer-visible defects, prefer a reviewed fixed version and an explicit
+deprecation notice when appropriate. npm publication/deprecation/dist-tag changes,
+unpublish, Git tag deletion and release deletion are consequential external
+actions requiring separate authorization. Do not automatically unpublish or try
+to republish an immutable version, including during any72-hour policy window.
 
-## Rollback procedure
-
-A rollback decision happens within a 72-hour window — npm allows
-`npm unpublish` only on versions less than 72 hours old. After that,
-the tarball is permanent on the registry and you must use deprecation
-+ a fixed follow-on release instead.
-
-### Decision tree
-
-```
-Did `npm run verify:release` fail?
-├── No → fine; the release stands.
-└── Yes → which check failed?
-    ├── "Registry resolves" failed
-    │     → publish step never reached npm (likely auth/network).
-    │     → No rollback needed. Re-run the workflow.
-    │
-    ├── "Sigstore signatures" empty
-    │     → provenance never attached. Likely missing id-token:write
-    │       on the workflow, or NPM_CONFIG_PROVENANCE=false.
-    │     → If within 72h: unpublish, fix the workflow, re-publish.
-    │     → If after 72h: ship a fixed 3.x.(x+1) and deprecate the
-    │       unsigned one.
-    │
-    ├── "File count drift" or "Unpacked size drift" failed
-    │     → tarball does not match the source tree. Likely cause: a
-    │       file got into dist/ that should not have, OR build was
-    │       skipped. Compare `npm pack --dry-run --json` locally vs
-    │       `npm view jtcsv@<v> dist.fileCount` to see the delta.
-    │     → If within 72h: unpublish + re-publish with clean dist.
-    │
-    ├── "bin/jtcsv.ts VERSION" mismatch
-    │     → the version-sync step did not run. The CLI's --version
-    │       output is wrong but the library still works.
-    │     → DON'T unpublish for this alone. Ship a patch with the
-    │       sync wired correctly.
-    │
-    └── "npm audit signatures" failed in the temp dir
-          → registry returned the tarball but signature verification
-            errored. Likely transient (Sigstore log lag). Wait 10 min,
-            re-run. If persistent, contact npm support.
-```
-
-### Hard rollback (within 72h)
-
-```bash
-# unpublish — destructive, blocks the version forever on npm
-npm unpublish jtcsv@<v> --force
-
-# verify it's gone
-npm view jtcsv@<v>     # should error with E404
-
-# delete the matching git tag locally + on origin
-git tag -d jtcsv@<v>
-git push origin :jtcsv@<v>
-
-# delete the GitHub release page
-gh release delete jtcsv@<v> --yes
-```
-
-### Soft rollback (>72h, or sub-package was depended on)
-
-```bash
-# Mark the bad version as deprecated. Consumers installing it will
-# see the message in `npm install` output.
-npm deprecate jtcsv@<v> "broken: see CHANGELOG.md for <next-version>"
-
-# Ship the fix as the next patch — Phase 0 of every release-cycle is
-# version-sync + verify, so this never compounds.
-```
-
-### What to NOT do
-
-- **Don't unpublish a version that anyone already installed.**
-  Within 72h, unpublish removes the tarball but leaves dependent
-  lockfiles broken. Prefer deprecate + new patch if `npm view
-  jtcsv@<v>` shows download stats.
-- **Don't republish the same version number** (npm blocks it
-  permanently — that's deliberate, do not request manual override
-  from npm support unless absolutely necessary).
-- **Don't skip the verify step** to "save time" — every release-cycle
-  step is cheap; the cost of a broken release is hours of cleanup.
-
-## Beta channel (next dist-tag)
-
-Stable releases of `jtcsv` flow over the default `latest` dist-tag —
-that's what `npm install jtcsv` resolves to. Beta releases use the
-parallel `next` dist-tag, so adventurous consumers can opt in without
-disturbing anyone who pins to `latest`.
-
-### Consumer install commands
-
-> **No beta has been cut yet.** The registry currently carries only
-> `latest`, so `npm install jtcsv@next` fails until the first beta ships.
-> The sequence below is the process, not a description of live state.
-
-A consumer who wants to try a beta once one exists:
-
-```bash
-# install the highest version tagged `next`
-npm install jtcsv@next
-
-# see every dist-tag the registry knows about
-npm dist-tag ls jtcsv
-# latest: 3.2.3
-# next:   3.3.0-beta.0   <- example output, once a beta is published
-```
-
-The package on disk is the same shape as a stable release — same
-entry points, same provenance attestation, same Sigstore signature.
-Only the dist-tag and the `-beta.N` suffix differ.
-
-### Operator workflow (cutting a beta)
-
-The full sequence from a clean `main` to a published `3.3.0-beta.0`:
-
-```bash
-# 1. Enter prerelease mode. This writes .changeset/pre.json which
-#    tells `changeset version` to add the -beta.N suffix and tells
-#    `changeset publish` to use --tag next.
-npx changeset pre enter next
-
-# 2. Record any new changesets for behaviour the beta introduces.
-#    (Same UX as a normal release — interactive prompt.)
-npx changeset
-
-# 3. Apply bumps. With pre.json present, this produces e.g.
-#    3.3.0-beta.0 (or 3.3.0-beta.1 if a beta already exists).
-npm run release:version:beta
-
-# 4. Sanity-check what got written.
-git diff
-git diff CHANGELOG.md
-```
-
-```bash
-# 5. Commit and push. CI takes over from here.
-git add -A
-git commit -m "chore(release): 3.3.0-beta.0"
-git push origin main
-```
-
-CI (`.github/workflows/release.yml`) detects the version bump, runs
-the full gate (build + tests + size + tsc) and invokes
-`release:publish:beta`, which is `changeset publish --tag next`. The
-tarball is published with `--provenance` exactly like a stable
-release.
-
-Once CI is green, verify from a separate shell:
-
-```bash
-# confirm the dist-tag landed
-npm view jtcsv@next version
-# 3.3.0-beta.0
-
-# run the post-publish checks against the beta version
-node scripts/verify-release.js 3.3.0-beta.0
-```
-
-Check 6 (CHANGELOG heading) uses a whitespace-or-EOL lookahead, so a
-stable `## 3.3.0` heading does NOT accidentally match when we're
-verifying `3.3.0-beta.0`.
-
-### Graduating beta to stable
-
-When the beta is ready to become the official `3.3.0`:
-
-```bash
-# Exits prerelease mode. The next `changeset version` will drop the
-# -beta.N suffix and re-stage the queued changesets as a normal bump.
-npx changeset pre exit
-
-npm run release:version           # writes 3.3.0
-git add -A && git commit -m "chore(release): 3.3.0"
-git push origin main
-```
-
-CI publishes 3.3.0 to `latest` and the `next` tag is left pointing at
-the last beta until the next prerelease cycle moves it forward.
-
-### Testing a beta as a consumer
-
-Smoke-test the beta in a clean directory before announcing it:
-
-```bash
-mkdir /tmp/jtcsv-beta-smoke && cd /tmp/jtcsv-beta-smoke
-npm init -y
-npm install jtcsv@next
-node -e "const j = require('jtcsv'); console.log(j.csvToJson('a,b\\n1,2'))"
-# expected: [{ a: '1', b: '2' }]
-```
-
-If `csvToJson` throws, or if `require('jtcsv')` is missing an export
-that 3.2.x had, the beta is broken — yank with `npm dist-tag rm jtcsv
-next` rather than unpublishing (the version stays on the registry,
-but no consumer running `npm install jtcsv@next` will pick it up).
-
-### Pre-publish guardrail
-
-`prepublishOnly` runs `npm run prerelease:check` before the test
-suite. The script reads `package.json#version` and asserts:
-
-```bash
-npm run prerelease:check
-# [prerelease:check] OK — version=3.2.3, mode=stable (latest)
-```
-
-Failure modes the guardrail catches:
-
-- Version is `3.3.0-beta.0` but `.changeset/pre.json` is missing →
-  `changeset publish` would tag this as `latest`, breaking everyone
-  pinned to `latest`. Fix: `npx changeset pre enter next`.
-- Version is `3.3.0` (clean) but `.changeset/pre.json` is still
-  present → `changeset publish` would tag the stable release as
-  `next`, hiding it from `npm install jtcsv`. Fix: `npx changeset
-  pre exit`.
-
-### What a beta MAY contain
-
-- New public APIs that are forward-compatible with the current major.
-- Behaviour changes that are opt-in (new option, new function,
-  feature flag).
-- Performance refactors that don't alter observable output.
-- Internal restructuring that is invisible to consumers (build
-  reorganisation, dependency moves between dev/runtime/peer, etc.).
-
-### What a beta MUST NOT contain
-
-- **Breaking changes within the same major.** Betas of `3.x` exist to
-  preview new `3.x` features, not to slip-stream a `4.x` worth of
-  removals. Breaking changes get their own pre-major cycle (e.g.
-  `4.0.0-beta.0`).
-- **Silent peer-dependency floor changes.** If a beta requires Node
-  20+ where stable is Node 18+, that's a breaking change for
-  consumers — promote it to a `4.0.0-beta.N` instead.
-- **Unsigned tarballs.** Every publish — stable or beta — goes
-  through `--provenance`. There is no "quick local beta" path; if you
-  need to test something locally, use `npm pack` and install the
-  tarball directly, never publish unsigned.
-
-## Operator follow-ups (Phase 5 W15 brand-visuals)
-
-These steps require credentials / payment / external accounts and cannot be automated. See docs/BRAND_KIT.md → "Operator follow-up" for the full list:
-- Register the jtcsv.dev domain.
-- Reserve @jtcsv social handles (Bluesky, Mastodon/fosstodon, GitHub org, npm org).
-- Upload docs/public/og-image.svg (converted to 1200×630 PNG) to GitHub repo → Settings → Social preview.
-- Optional: brief a designer for an iteration on docs/public/logo.svg (~$300 budget — Phase 6 plan).
-
-## Phase 6 W16 marketing rollout
-
-The launch content + run-book lives under marketing/:
-  dev-to/01-migrating-from-papaparse.md
-  dev-to/02-shipping-csv-under-18kb.md
-  dev-to/03-csv-injection-default-on.md
-  hn/launch-post.md
-  reddit/r-javascript.md
-  reddit/r-node.md
-  reddit/r-typescript.md
-  blog/jtcsv-vs-papaparse-vs-csv-parse.md
-  LAUNCH_CHECKLIST.md  ← READ THIS FIRST
-
-The launch is operator-driven: marketing/LAUNCH_CHECKLIST.md has the timing, posting order, and decision criteria. Every draft references docs/BRAND_KIT.md for voice consistency.
+For beta graduation, first choose the intended stable version and migration
+policy, then exit prerelease mode through Changesets, apply its version step,
+review the resulting state and rebuild. Verify `latest` and `next` after the
+authorized registry operation; no local script here silently repairs dist-tags.

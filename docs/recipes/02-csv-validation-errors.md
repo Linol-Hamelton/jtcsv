@@ -1,5 +1,5 @@
 # Recipe 02: CSV validation and error detection
-Current version: 3.1.0
+Prepared for jtcsv 6.0 (check npm before installing)
 
 ## Goal
 Validate CSV input and produce actionable error messages.

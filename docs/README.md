@@ -1,10 +1,12 @@
 # JTCSV Documentation
 
-Welcome to the JTCSV docs hub. Start here, then dive into the topic pages.
+Welcome to the JTCSV docs hub. These pages describe the prepared **6.0.0**
+release candidate; the published core was 5.0.0 when they were built. Check npm
+and the changelog before upgrading.
 
 ## Getting started
 - `../README.md` - project overview and quick start.
-- `GETTING_STARTED.md` - 5-minute quick start with common examples.
+- `GETTING_STARTED.md` - 5-minute checked-import and conversion guide.
 - `API_DECISION_TREE.md` - pick the right CSV/JSON API.
 - `API_CANONICALIZATION.md` - canonical names and alias mapping.
 
@@ -15,10 +17,11 @@ Welcome to the JTCSV docs hub. Start here, then dive into the topic pages.
 - `ERRORS.md` - error codes and recovery.
 - `TROUBLESHOOTING.md` - common errors and fixes.
 - `SCHEMA_VALIDATOR.md` - schema format and usage (`jtcsv/schema`).
+- `api/csv.md` - parsing plus `inspectCsv` / `inspectCsvStream` checked previews.
 
 ## Interfaces
 - `CLI.md` - command line interface.
-- `BROWSER.md` - browser API (UMD/ESM, workers).
+- `BROWSER.md` - browser API (ESM/CJS/UMD, workers).
 - `PLUGINS.md` - plugin system overview.
 - `PLUGIN_AUTHORING.md` - author custom plugins.
 
@@ -32,10 +35,10 @@ Welcome to the JTCSV docs hub. Start here, then dive into the topic pages.
 - `integrations/graphql.md` - GraphQL upload.
 
 ## Performance & security
-- `PERFORMANCE.md` - benchmarks and optimizations.
-- `BENCHMARKS.md` - public benchmark artifacts and comparisons.
-- `../SECURITY.md` - security notes and OWASP checklist.
+- `PERFORMANCE.md` - memory contracts and measurement guidance.
+- `BENCHMARKS.md` - reproducible comparison methodology and generated artifacts.
+- `../SECURITY.md` - security policy and current release boundaries.
 
 ## Reference
-- `README_ALL_DOCS.md` - full documentation index.
+- `README_ALL_DOCS.md` - historical full documentation index.
 - `TUI-README.md` - terminal UI notes.

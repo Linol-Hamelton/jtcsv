@@ -12,9 +12,11 @@ flowchart TD
   J -->|Large or streaming| J2[createJsonToCsvStream(options)]
   C -->|CSV string in memory| C1[csvToJson(csv, options)]
   C -->|Node file path| D{File size?}
-  C -->|Browser File or Blob| C2[parseCsvFile / parseCsvFileStream]
+  C -->|Browser File or Blob, need validation| C3[inspectCsvStream(file, options)]
+  C -->|Browser File, need all parsed rows| C2[parseCsvFile / parseCsvFileStream]
   D -->|Small or known| D1[readCsvAsJson(filePath, options)]
-  D -->|Large or unknown| D2[createCsvFileToJsonStream(filePath, options)]
+  D -->|Large or unknown, full rows| D2[createCsvFileToJsonStream(filePath, options)]
+  D -->|Large or unknown, checked preview| D3[inspectCsvStream(createReadStream(path), options)]
 ```
 
 ## Quick Decision
@@ -41,11 +43,17 @@ flowchart TD
 - Large CSV string but you want lazy processing -> `csvToJsonIterator`
 - Node.js file path -> `readCsvAsJsonSync` / `readCsvAsJson` (aliases: `csvToJsonFileSync`, `csvToJsonFile`)
 - Large file (Node.js) -> `createCsvFileToJsonStream` (alias: `csvFileToJsonStream`)
-- Browser File/Blob -> `parseCsvFile` or `parseCsvFileStream`
-- Browser + huge CSV -> `parseCSVWithWorker` (Web Worker pool)
+- Browser File/Blob -> `parseCsvFile` (buffered) or `inspectCsvStream` (incremental report)
+- Browser + huge CSV -> `inspectCsvStream` for checked preview; workers only move work off the main thread
+- Validate a loaded CSV string -> `inspectCsv` (bounded preview, not full import)
 
 ## Notes
 
 - `csvToJsonIterator` is lazy over a string, so the CSV is still fully in memory.
-- Streaming APIs (`createCsvToJsonStream`, `createCsvFileToJsonStream`, aliases: `csvToJsonStream`, `csvFileToJsonStream`) keep memory usage lower.
+- `inspectCsv`/`inspectCsvStream` return a bounded preview and diagnostics; they
+  do not return the complete imported dataset.
+- Streaming APIs (`createCsvToJsonStream`, `createCsvFileToJsonStream`) keep
+  memory bounded by the current record and downstream backpressure.
+- Compact arrays (`fastPathMode: 'compact'`) and objects are different output
+  contracts; do not compare them as equivalent work.
 - For JSON -> CSV, use `jsonToCsv` (string) or `createJsonToCsvStream` (streaming).

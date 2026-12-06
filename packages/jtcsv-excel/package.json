@@ -1,11 +1,12 @@
 {
   "name": "jtcsv-excel",
-  "version": "3.0.0",
+  "version": "4.0.0",
   "description": "Excel integration for JTCSV - Convert between JSON, CSV and Excel formats",
   "main": "src/index.js",
   "types": "src/index.d.ts",
   "type": "commonjs",
   "scripts": {
+    "prepublishOnly": "npm --prefix ../.. run prepublishOnly",
     "test": "jest",
     "test:coverage": "jest --coverage",
     "test:watch": "jest --watch",
@@ -36,18 +37,15 @@
   "bugs": {
     "url": "https://github.com/Linol-Hamelton/jtcsv/issues"
   },
-  "homepage": "https://github.com/Linol-Hamelton/jtcsv/tree/main/packages/jtcsv-excel#readme",
+  "homepage": "https://jtcsv.online/",
   "engines": {
     "node": ">=18.17"
   },
   "peerDependencies": {
-    "jtcsv": "^5.0.0",
-    "exceljs": "^4.4.0"
+    "jtcsv": "^6.0.0"
   },
-  "peerDependenciesMeta": {
-    "exceljs": {
-      "optional": false
-    }
+  "dependencies": {
+    "jtcsv-exceljs": "4.4.0"
   },
   "devDependencies": {
     "jest": "^29.7.0",
@@ -55,7 +53,6 @@
     "ts-jest": "^29.1.2",
     "@types/node": "^20.11.0",
     "typescript": "^5.3.0",
-    "exceljs": "^4.4.0",
     "jtcsv": "*"
   },
   "publishConfig": {

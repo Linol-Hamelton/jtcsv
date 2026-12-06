@@ -37,11 +37,32 @@ jtcsv preprocess input.json output.json --max-depth=3 --unwrap-arrays
 
 ### stream
 ```bash
-jtcsv stream json-to-csv input.json output.csv
+jtcsv stream json-to-csv input.ndjson output.csv
 jtcsv stream csv-to-json input.csv output.json
-jtcsv stream file-to-csv input.json output.csv
+jtcsv stream file-to-csv input.ndjson output.csv
 jtcsv stream file-to-json input.csv output.json
 ```
+
+The JSON input for streaming must be NDJSON: one object per nonblank physical
+line, with consistent top-level keys and scalar/null/array field values. JSON
+arrays, pretty multiline JSON and nested object fields are rejected rather than
+partially converted. Use ordinary `json-to-csv` for those inputs. Stream commands
+reject `-` paths and JavaScript-file `--transform`; JSON streaming also rejects
+unsupported `--flatten`, `--normalize-quotes` and `--schema` options. CSV stream
+parsing uses the library parser and preserves quoted multiline cells.
+
+### Safe File Outputs
+
+File conversions stage results in an exclusive randomly named sibling file and
+rename only after conversion completes. Parser, transform, write and rename
+errors preserve an existing destination and clean the temporary file. Same
+input/output paths are supported. Standard stdout output is not atomic.
+
+Batch atomicity is per file: successful files can commit even if a different
+file fails. The command waits for started jobs and exits nonzero on any failure.
+Output collisions with another input or duplicate output basenames are rejected.
+Atomic rename is not an `fsync`/power-loss durability guarantee; forced process
+termination can leave a temporary file.
 
 ### batch
 ```bash
@@ -109,11 +130,13 @@ jtcsv --version
 - --debug
 - --dry-run
 
-### Reserved
+### Validation And Transforms
 - --schema=JSON
 - --transform=JS
 
-These two are parsed by the CLI but are not wired to any behavior yet.
+Ordinary conversion commands apply schemas/transforms where supported. Streaming
+JavaScript-file transforms and JSON-stream schemas are explicitly rejected.
+Do not treat an unsupported option as a silently ignored placeholder.
 
 ## Examples
 ```bash

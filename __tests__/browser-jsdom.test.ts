@@ -318,6 +318,35 @@ describe('jsonToCsvStream — ReadableStream', () => {
     expect(out).toContain('1');
     expect(out).toContain('2');
   });
+
+  test.each([
+    { value: '=SUM(1,2)', escaped: `"'=SUM(1,2)"` },
+    { value: '+SUM("A1")', escaped: `"'+SUM(""A1"")"` },
+    { value: '@SUM\n(A1)', escaped: `"'@SUM\n(A1)"` },
+    { value: '-SUM\r(A1)', escaped: `"'-SUM\r(A1)"` },
+    { value: '\t=SUM(1,2)', escaped: `"'\t=SUM(1,2)"` },
+    { value: "'=SUM(1,2)", escaped: `"''=SUM(1,2)"` }
+  ])('neutralizes a formula before quoting $value', async ({ value, escaped }) => {
+    const csv = (await drain(browser.jsonToCsvStream([{ cell: value }], {
+      normalizeQuotes: false
+    }))).join('');
+
+    expect(csv).toBe(`cell\n${escaped}\n`);
+  });
+
+  test('uses the configured delimiter when quoting a neutralized formula', async () => {
+    const csv = (await drain(browser.jsonToCsvStream([{ cell: '=SUM(1;2)' }], {
+      delimiter: ';'
+    }))).join('');
+    expect(csv).toBe(`cell\n"'=SUM(1;2)"\n`);
+  });
+
+  test('allows explicit injection-protection opt-out without changing CSV quoting', async () => {
+    const csv = (await drain(browser.jsonToCsvStream([{ cell: '=SUM(1,2)' }], {
+      preventCsvInjection: false
+    }))).join('');
+    expect(csv).toBe('cell\n"=SUM(1,2)"\n');
+  });
 });
 
 describe('csvToJsonIterator — AsyncGenerator', () => {

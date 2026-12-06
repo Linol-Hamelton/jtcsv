@@ -1,5 +1,5 @@
 # React Hook Form integration
-Current version: 3.1.0
+Prepared for jtcsv 6.0 (check npm before installing)
 
 ## Problem
 Import CSV into a form and validate or transform the data before submission.

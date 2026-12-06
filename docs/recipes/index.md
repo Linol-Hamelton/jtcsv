@@ -1,5 +1,5 @@
 # Recipes
-Current version: 3.1.0
+Prepared for jtcsv 6.0 (check npm before installing)
 
 Practical, copy-paste workflows for common JTCSV scenarios.
 

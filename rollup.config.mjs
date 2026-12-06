@@ -43,6 +43,15 @@ const basePlugins = (target = 'browser') => [
     // toolchains and pull peer-deps that aren't in the root install.
     exclude: ['plugins/**', 'examples/**', 'packages/**', '**/__tests__/**'],
   }),
+  // Node artifacts retain names and behavior, but source comments/formatting
+  // need not inflate every installed bundle. Only semantics-preserving local
+  // control-flow simplifications are enabled; no unsafe transforms or mangling.
+  !isProduction && target === 'node' && terser({
+    compress: { defaults: false, conditionals: true, booleans: true, dead_code: true, unused: true, if_return: true },
+    mangle: false,
+    format: { comments: false },
+    ecma: 2022
+  }),
   isProduction && terser({
     compress: {
       drop_console: true,
@@ -133,6 +142,17 @@ export default [
     plugins: basePlugins('esm')
   },
 
+  // Standalone worker: all parser dependencies are bundled, with no host imports.
+  {
+    input: 'src/browser/workers/csv-parser.worker.ts',
+    output: {
+      file: 'dist/csv-parser.worker.js',
+      format: 'iife',
+      sourcemap: !isProduction
+    },
+    plugins: basePlugins('browser')
+  },
+
   // ==================== CLI ====================
   // bin/jtcsv.ts → dist/bin/jtcsv.js (used by package.json#bin)
   // Note: shebang already at bin/jtcsv.ts:1; rollup preserves it.
@@ -144,7 +164,7 @@ export default [
       sourcemap: !isProduction,
       exports: 'named'
     },
-    external: ['fs', 'fs/promises', 'path', 'readline', 'stream', 'stream/promises', 'os', 'crypto', 'url', 'util', 'events', 'http', 'https', 'worker_threads'],
+    external: ['fs', 'fs/promises', 'path', 'readline', 'stream', 'stream/promises', 'string_decoder', 'os', 'crypto', 'url', 'util', 'events', 'http', 'https', 'worker_threads', 'vm', 'node:vm'],
     plugins: basePlugins('node')
   },
 
@@ -168,7 +188,7 @@ export default [
         exports: 'named'
       }
     ],
-    external: ['fs', 'fs/promises', 'path', 'stream', 'stream/promises', 'os', 'crypto', 'url', 'util', 'events', 'worker_threads'],
+    external: ['fs', 'fs/promises', 'path', 'stream', 'stream/promises', 'string_decoder', 'os', 'crypto', 'url', 'util', 'events', 'worker_threads', 'node:vm'],
     plugins: basePlugins('node')
   },
 
@@ -190,7 +210,7 @@ export default [
         exports: 'named'
       }
     ],
-    external: ['fs', 'fs/promises', 'path', 'stream', 'stream/promises', 'os', 'crypto', 'url', 'util', 'events', 'worker_threads'],
+    external: ['fs', 'fs/promises', 'path', 'stream', 'stream/promises', 'string_decoder', 'os', 'crypto', 'url', 'util', 'events', 'worker_threads', 'node:vm'],
     plugins: basePlugins('node')
   },
 
@@ -205,7 +225,7 @@ export default [
       sourcemap: !isProduction,
       exports: 'named'
     },
-    external: ['fs', 'fs/promises', 'path', 'stream', 'stream/promises', 'os', 'crypto', 'url', 'util', 'events', 'worker_threads'],
+    external: ['fs', 'fs/promises', 'path', 'stream', 'stream/promises', 'string_decoder', 'os', 'crypto', 'url', 'util', 'events', 'worker_threads', 'node:vm'],
     plugins: basePlugins('node')
   },
 
@@ -227,11 +247,28 @@ export default [
         exports: 'named'
       }
     ],
-    external: ['fs', 'fs/promises', 'path'],
+    external: ['fs', 'fs/promises', 'path', 'string_decoder', 'node:vm'],
     plugins: basePlugins('node')
   },
 
   // ==================== SUBPATH EXPORTS ====================
+  // Keep diagnostics universal and out of the parser-only browser bundle.
+  {
+    input: 'src/entry-import-stream.ts',
+    output: [
+      { file: 'dist/import-stream.mjs', format: 'es', sourcemap: !isProduction },
+      { file: 'dist/import-stream.cjs.js', format: 'cjs', exports: 'named', sourcemap: !isProduction }
+    ],
+    plugins: basePlugins('browser')
+  },
+  {
+    input: 'src/entry-import.ts',
+    output: [
+      { file: 'dist/import.mjs', format: 'es', sourcemap: !isProduction },
+      { file: 'dist/import.cjs.js', format: 'cjs', exports: 'named', sourcemap: !isProduction }
+    ],
+    plugins: basePlugins('browser')
+  },
   // jtcsv/csv, jtcsv/json, jtcsv/streams, jtcsv/ndjson, jtcsv/tsv, jtcsv/errors
   // Multi-entry config so rollup deduplicates shared code into _shared/*.
   // Each entry is a thin barrel — users pay only for what they import.
@@ -263,7 +300,7 @@ export default [
         exports: 'named'
       }
     ],
-    external: ['fs', 'fs/promises', 'path', 'stream', 'stream/promises', 'os', 'crypto', 'url', 'util', 'events', 'worker_threads'],
+    external: ['fs', 'fs/promises', 'path', 'stream', 'stream/promises', 'string_decoder', 'os', 'crypto', 'url', 'util', 'events', 'worker_threads', 'node:vm'],
     plugins: basePlugins('node')
   }
 ];

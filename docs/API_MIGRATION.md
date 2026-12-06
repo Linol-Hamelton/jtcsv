@@ -1,7 +1,7 @@
 # API Migration Guide
 
-**Версия**: 3.1.0 → 3.2.0  
-**Дата**: Февраль 2026
+**Актуальность**: 5.x
+**Обновлено**: 6 декабря 2026
 
 Этот документ поможет вам мигрировать на каноничные API функции JTCSV.
 
@@ -23,7 +23,9 @@ JTCSV теперь имеет 5 основных (canonical) функций, к�
 
 ## 🔄 Deprecated Aliases
 
-Следующие функции помечены как deprecated и будут удалены в версии 4.0.0:
+Следующие функции помечены как deprecated, но остаются поддержанными в 5.x.
+Дата удаления не назначена; отдельный будущий major должен объявить миграцию.
+Прежние обещания удаления в 4.0/5.0 устарели и не являются действующей политикой:
 
 ### CSV File Reading
 
@@ -146,7 +148,7 @@ csvFileToJsonStream( → createCsvFileToJsonStream(
 
 ```
 ⚠️  [JTCSV] csvToJsonFile() is deprecated. Use readCsvAsJson() instead.
-    This alias will be removed in v4.0.0.
+    Removal is not scheduled; a future major will announce migration.
 ```
 
 ---
@@ -157,7 +159,8 @@ csvFileToJsonStream( → createCsvFileToJsonStream(
 |--------|--------|
 | 3.1.0 | Deprecated aliases помечены `@deprecated` в JSDoc |
 | 3.2.0 | Добавлены console warnings при использовании deprecated функций |
-| 4.0.0 | Deprecated aliases будут удалены |
+| 5.x | Deprecated aliases сохранены; предпочтительны canonical names |
+| Будущий major | Удаление возможно только после отдельного объявления миграции |
 
 ---
 

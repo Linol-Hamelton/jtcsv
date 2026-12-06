@@ -1,5 +1,5 @@
 # GraphQL upload integration
-Current version: 3.1.0
+Prepared for jtcsv 6.0 (check npm before installing)
 
 ## Problem
 Accept CSV uploads via a GraphQL mutation and return parsed rows.

@@ -1,6 +1,6 @@
 ---
 title: jtcsv/streams
-description: Node Transform streams for JSON ↔ CSV. Object-mode, backpressure-friendly, worker-aware.
+description: Node Transform streams for JSON ↔ CSV. Object-mode, backpressure-friendly, explicit option support.
 ---
 
 # `jtcsv/streams`
@@ -43,16 +43,16 @@ Options worth highlighting:
 
 | Option                | Default      | Notes                                                                  |
 |-----------------------|--------------|------------------------------------------------------------------------|
-| `delimiter`           | `';'`        | Single character. Throws `ConfigurationError` otherwise.               |
+| `delimiter`           | `','`        | Single character. Throws `ConfigurationError` otherwise.               |
 | `includeHeaders`      | `true`       | Emits the header row before the first data row.                        |
 | `headers` / `renameMap` | `{}`       | Use `renameMap` to rename specific columns in the output header.       |
 | `template`            | `{}`         | Locks header order; extra row keys append after template keys.         |
 | `addBOM`              | **`false`**  | See note below — different default than `saveJsonStreamAsCsv`.         |
 | `preventCsvInjection` | `true`       | Prefixes `=`, `+`, `-`, `@` with `'` per OWASP CSV-injection guidance. |
 | `rfc4180Compliant`    | `true`       | Writing: quotes fields containing `"`, the delimiter, `\n` or `\r`. Reading: picks the tokenizer dialect — `false` makes a backslash escape the next character. |
-| `normalizeQuotes`     | `true`       | Collapses runs of `"` and unwraps wrapped JSON-like strings.           |
+| `normalizeQuotes`     | `false`      | Opt-in legacy normalization; leave disabled to preserve quote content. |
 | `flatten`             | `false`      | Walks nested objects up to `flattenMaxDepth` (default `5`).            |
-| `arrayHandling`       | `'stringify'`| `'stringify' | 'join' | 'expand'`.                                     |
+| `arrayHandling`       | `'stringify'`| `stringify` or `join`; `expand` is rejected rather than approximated.   |
 | `maxRecords`          | `Infinity`   | Hard cap — throws `LimitError` when exceeded.                          |
 
 > **Note — `addBOM` inconsistency.** `createJsonToCsvStream` defaults `addBOM` to **`false`**. `saveJsonStreamAsCsv` defaults it to **`true`** (Excel compatibility). This asymmetry is intentional and locked in by the test suite. See [/THREAT_MODEL](/THREAT_MODEL) (ADR-002) for the rationale: pure streams are encoding-agnostic, while the "save to a `.csv` on disk" path opts users into the Excel-friendly default.
@@ -127,14 +127,17 @@ function streamJsonToCsvAsync(
 ): Promise<string>;
 ```
 
-Worker-aware variant. With `useWorkers: false` (default) it is identical to `streamJsonToCsv(array, opts)`. With `useWorkers: true` **and** an array input, it dispatches chunks across `worker_threads` via `parallelJsonToCsv`. If `data` is not an array, workers are silently bypassed.
+Preserves `streamJsonToCsv` output, including BOM and trailing line endings.
+`useWorkers: true`, `workerCount` and `chunkSize` are explicitly rejected;
+batch `jsonToCsvAsync` is the worker-enabled API. Optional `onProgress` reports
+one successful completion event in records and may return an awaited promise.
+True incremental progress is not advertised by this convenience helper.
 
 ```ts
 import { streamJsonToCsvAsync } from 'jtcsv/streams';
 
 const csv = await streamJsonToCsvAsync(rows, {
-  useWorkers: true,
-  workerCount: 4,
+  onProgress: ({ percentage }) => console.log(percentage),
   delimiter: ',',
 });
 ```
@@ -286,7 +289,10 @@ function streamCsvToJsonAsync(
 ): Promise<AnyArray>;
 ```
 
-Same shape as `streamJsonToCsvAsync`. With `useWorkers: true`, parsing is fanned out across `worker_threads` via `parallelCsvToJson`. Falls back to the synchronous in-process implementation when workers are not available (no spurious error).
+Preserves the real stream parser's behavior instead of substituting batch
+workers. `useWorkers: true`, `workerCount` and `chunkSize` are rejected with
+`ConfigurationError`. Optional `onProgress` emits one completion event after
+successful parsing, measured in original CSV UTF-8 bytes; async observers are awaited.
 
 ### `createCsvFileToJsonStream(filePath, options?)`
 
@@ -330,7 +336,8 @@ const rows = (collector as any)._collectedData;
 
 ## Deprecated aliases
 
-These remain exported for legacy code but emit a one-shot `DeprecationWarning` and will be **removed in jtcsv 5.0**.
+These remain exported for legacy code but emit a one-shot `DeprecationWarning`.
+No removal version is currently scheduled; a future major must announce migration.
 
 | Deprecated                | Replacement                  |
 |---------------------------|------------------------------|

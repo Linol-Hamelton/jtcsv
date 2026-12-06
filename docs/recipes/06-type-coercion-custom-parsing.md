@@ -1,5 +1,5 @@
 # Recipe 06: Type coercion and custom parsing
-Current version: 3.1.0
+Prepared for jtcsv 6.0 (check npm before installing)
 
 ## Goal
 Normalize data types and apply custom parsing logic.

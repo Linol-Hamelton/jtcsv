@@ -1,79 +1,66 @@
 #!/usr/bin/env node
-/* eslint-disable no-console */
-/**
- * Pre-publish guardrail — verify that the changesets prerelease mode
- * matches the shape of the version in root package.json.
- *
- * Runs from `prepublishOnly` and is also exposed as `npm run
- * prerelease:check`. The intent is to make it impossible to publish a
- * tarball whose dist-tag is wrong by accident:
- *
- *   - If package.json#version looks like a prerelease (e.g. 3.3.0-beta.0)
- *     then .changeset/pre.json MUST exist — otherwise `changeset publish`
- *     would tag it as `latest`, not `next`, and consumers running
- *     `npm install jtcsv` would suddenly get a beta.
- *
- *   - If package.json#version is a clean semver (e.g. 3.3.0) then
- *     .changeset/pre.json MUST NOT exist — otherwise `changeset publish`
- *     would tag it as `next`, hiding the stable release.
- *
- * Exit codes:
- *   0 — mode and version agree (clean ↔ no pre.json, beta ↔ pre.json present)
- *   1 — mismatch; remediation printed to stderr.
- *
- * No external deps; CJS only so this script runs identically under
- * Node 18+ with no build step.
- */
-const fs = require('fs');
-const path = require('path');
+/* eslint-disable @typescript-eslint/no-require-imports */
+'use strict';
 
-const REPO_ROOT = path.resolve(__dirname, '..');
-const PKG = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
-const VERSION = PKG.version;
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
 
-const PRE_JSON_PATH = path.join(REPO_ROOT, '.changeset', 'pre.json');
-
-const PRERELEASE_RE = /-(beta|rc|alpha)\.\d+$/;
-const isPrerelease = PRERELEASE_RE.test(VERSION);
-const preJsonExists = fs.existsSync(PRE_JSON_PATH);
-
-if (isPrerelease && !preJsonExists) {
-  console.error('[prerelease:check] FAIL');
-  console.error('');
-  console.error(`  package.json#version is "${VERSION}" — a prerelease tag,`);
-  console.error('  but .changeset/pre.json is missing.');
-  console.error('');
-  console.error('  Without pre.json, `changeset publish` would tag this');
-  console.error('  tarball as "latest" instead of "next", so consumers');
-  console.error('  running `npm install jtcsv` would unexpectedly receive');
-  console.error('  a beta build.');
-  console.error('');
-  console.error('  Fix — enter prerelease mode before bumping again:');
-  console.error('');
-  console.error('      npx changeset pre enter next');
-  console.error('      npx changeset version');
-  console.error('');
-  process.exit(1);
+function versionParts(version) {
+  assert(typeof version === 'string' && version.length <= 128, 'package.json#version must be a bounded string');
+  const match = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$/.exec(version);
+  assert(match && match[0] === version && match.slice(1, 4).every(number => Number.isSafeInteger(Number(number))), `Invalid package version: ${version}`);
+  if (match[4]) {
+    for (const identifier of match[4].split('.')) {
+      assert(!/^\d+$/.test(identifier) || identifier === '0' || identifier[0] !== '0', 'Numeric prerelease identifiers may not have leading zeros');
+    }
+  }
+  return { prerelease: match[4], build: match[5] };
 }
 
-if (!isPrerelease && preJsonExists) {
-  console.error('[prerelease:check] FAIL');
-  console.error('');
-  console.error(`  package.json#version is "${VERSION}" — a clean semver,`);
-  console.error('  but .changeset/pre.json still exists.');
-  console.error('');
-  console.error('  In prerelease mode `changeset publish` tags every');
-  console.error('  publish as "next", so the stable release would be');
-  console.error('  hidden from `npm install jtcsv`.');
-  console.error('');
-  console.error('  Fix — exit prerelease mode and re-version:');
-  console.error('');
-  console.error('      npx changeset pre exit');
-  console.error('      npx changeset version');
-  console.error('');
-  process.exit(1);
+function checkPrerelease(version, pre) {
+  const parsed = versionParts(version);
+  if (!parsed.prerelease) {
+    assert(pre === null, 'Stable version still has .changeset/pre.json; finish the exit/version step before publishing');
+    return 'stable (latest)';
+  }
+  assert(pre && typeof pre === 'object' && !Array.isArray(pre), 'Prerelease version requires .changeset/pre.json; otherwise it may publish to latest');
+  assert.equal(pre.mode, 'pre', 'Prerelease publication requires active pre mode, not exit or an invalid state');
+  // Both explicit beta publication and the repository workflow use next.
+  assert.equal(pre.tag, 'next', 'This repository publishes prereleases to next; use changeset pre enter next');
+  assert.equal(parsed.prerelease.split('.')[0], pre.tag, 'Version prerelease identifier does not match the Changesets tag');
+  return 'prerelease (next)';
 }
 
-const mode = isPrerelease ? 'prerelease (next)' : 'stable (latest)';
-console.log(`[prerelease:check] OK — version=${VERSION}, mode=${mode}`);
-process.exit(0);
+function requestedChannel(args) {
+  assert(args.length <= 1 && args.every(arg => ['--channel=stable', '--channel=next'].includes(arg)),
+    'Usage: prerelease-check.js [--channel=stable|--channel=next]');
+  return args[0]?.slice('--channel='.length);
+}
+
+function checkChannel(version, pre, channel) {
+  const mode = checkPrerelease(version, pre);
+  if (channel !== undefined) {
+    assert(channel === 'stable' || channel === 'next', 'Unsupported release channel');
+    assert.equal(mode, channel === 'stable' ? 'stable (latest)' : 'prerelease (next)', 'Requested release command does not match the version/channel state');
+  }
+  return mode;
+}
+
+function main(root = path.resolve(__dirname, '..'), args = process.argv.slice(2)) {
+  const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
+  const file = path.join(root, '.changeset/pre.json');
+  const pre = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : null;
+  const mode = checkChannel(pkg.version, pre, requestedChannel(args));
+  console.log(`[prerelease:check] OK - version=${pkg.version}, mode=${mode}`);
+}
+
+if (require.main === module) {
+  try {
+    main();
+  } catch (error) {
+    console.error(`[prerelease:check] FAIL - ${error.message}`);
+    process.exitCode = 1;
+  }
+}
+module.exports = { checkPrerelease, versionParts, checkChannel, requestedChannel, main };

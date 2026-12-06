@@ -1,10 +1,47 @@
 import type { JsonToCsvOptions, CsvToJsonOptions } from './index';
+import type { WorkerPool } from './dist/types/src/browser/workers/worker-pool';
+export type { JsonToCsvOptions, CsvToJsonOptions } from './index';
+export type { WorkerPool } from './dist/types/src/browser/workers/worker-pool';
 
 export interface ErrorDetails {
   [key: string]: any;
   hint?: string;
   docs?: string;
   context?: any;
+}
+
+export interface WorkerPoolOptions {
+  /** URL of the published csv-parser.worker.js asset, resolved by the consumer's bundler or copied to its public directory. */
+  workerScript?: string | URL;
+  /** Initial worker count (default: 4) */
+  workerCount?: number;
+  /** Maximum queued tasks (default: 100) */
+  maxQueueSize?: number;
+  /** Automatically scale the pool (default: true) */
+  autoScale?: boolean;
+  /** Worker idle timeout in milliseconds (default: 60000) */
+  idleTimeout?: number;
+  /** Worker startup deadline in milliseconds (default: 10000) */
+  startupTimeout?: number;
+  /** Task deadline in milliseconds, including time queued (default: 30000) */
+  taskTimeout?: number;
+  /** Maximum workers, including automatic scaling (default: max(workerCount, 8)) */
+  maxWorkers?: number;
+  /** Maximum cached results per worker (default: 50); 0 disables caching. */
+  cacheMaxEntries?: number;
+  /** Maximum accounted UTF-16 cache bytes per worker (default: 16777216); 0 disables caching. */
+  cacheMaxBytes?: number;
+  /** Cached-result lifetime in milliseconds (default: 300000) */
+  cacheTtl?: number;
+}
+
+export interface WorkerProgress {
+  processed: number;
+  total: number;
+  /** Percentage from 0 to 100. */
+  percentage: number;
+  /** Records processed per second. */
+  speed: number;
 }
 
 export class JTCSVError extends Error {
@@ -89,7 +126,7 @@ export function csvToJsonStream(
   options?: CsvToJsonOptions
 ): ReadableStream<any>;
 
-export function autoDetectDelimiter(csv: string, options?: { candidates?: string[] }): string;
+export function autoDetectDelimiter(csv: string, candidates?: string[]): string;
 export function autoDetectDelimiterAsync(csv: string): Promise<string>;
 
 export function downloadAsCsv(
@@ -103,16 +140,18 @@ export function downloadAsCsvAsync(
   options?: JsonToCsvOptions
 ): Promise<void>;
 
-export function createWorkerPool(options?: any): any;
+export function createWorkerPool(options?: WorkerPoolOptions): WorkerPool;
+/** Parse with a per-call worker pool; onProgress is synchronous and receives the full progress envelope. */
 export function parseCSVWithWorker(
   csvInput: string | File | ArrayBuffer | ArrayBufferView,
-  options?: CsvToJsonOptions,
-  onProgress?: (progress: number) => void
+  options?: CsvToJsonOptions & WorkerPoolOptions,
+  onProgress?: (progress: WorkerProgress) => void
 ): Promise<any[]>;
-export function createWorkerPoolLazy(options?: any): Promise<any>;
+export function createWorkerPoolLazy(options?: WorkerPoolOptions): Promise<WorkerPool>;
+/** Lazy helper; onProgress receives only the percentage, unlike parseCSVWithWorker. */
 export function parseCSVWithWorkerLazy(
   csvInput: string | File | ArrayBuffer | ArrayBufferView,
-  options?: CsvToJsonOptions,
+  options?: CsvToJsonOptions & WorkerPoolOptions,
   onProgress?: (progress: number) => void
 ): Promise<any[]>;
 
@@ -138,6 +177,10 @@ declare const jtcsv: {
   parseCsvFileAsync: typeof parseCsvFileAsync;
   autoDetectDelimiterAsync: typeof autoDetectDelimiterAsync;
   downloadAsCsvAsync: typeof downloadAsCsvAsync;
+  parse: typeof csvToJson;
+  unparse: typeof jsonToCsv;
+  parseAsync: typeof csvToJsonAsync;
+  unparseAsync: typeof jsonToCsvAsync;
   ValidationError: typeof ValidationError;
   SecurityError: typeof SecurityError;
   FileSystemError: typeof FileSystemError;

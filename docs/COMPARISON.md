@@ -1,287 +1,104 @@
 ---
 title: Comparison
-description: jtcsv vs papaparse, csv-parse, fast-csv — 13-row feature matrix.
+description: Choose a CSV toolkit by verified contracts, not unmatched benchmark numbers.
 ---
 
-# JTCSV vs Competitors: Feature Comparison
+# Comparing CSV Tools
 
-**Последнее обновление**: Февраль 2026
+Updated6December2026. Package versions and capabilities change; verify the
+specific release and options used by your application. Previous fabricated or
+unreproducible rankings, adoption estimates and coverage percentages have been
+removed rather than presented as current evidence.
 
-Сравнение JTCSV с популярными библиотеками для парсинга CSV в JavaScript/TypeScript.
+## Choose The Contract
 
----
+| Need | JTCSV | Alternatives To Evaluate |
+|---|---|---|
+| JSON/object CSV read and write | Node and browser entry points | Papa Parse supports parse/unparse; csv-parse/csv-stringify split the tasks |
+| Check an uploaded CSV before importing | `inspectCsv` / `inspectCsvStream`: required headers, raw preview, bounded diagnostics | Papa Parse exposes parsing errors and callbacks; application validation remains separate |
+| Incremental Node records | Transform streams and async input inspection | csv-parse and fast-csv have established stream APIs |
+| Native browser file inspection | File/Blob slices, UTF-8, progress/cancel and bounded preview | Papa Parse provides its own file/step/chunk/worker contracts |
+| Framework import lifecycle | Headless React/Vue adapters with latest-wins/cancel/reset | Direct parser integration may be sufficient for a small UI |
+| Spreadsheet export protection | Enabled by default on JTCSV CSV writers | Papa Parse offers opt-in `escapeFormulae`; a reader-only package cannot protect exports |
+| NDJSON/TSV/CLI alongside CSV | Dedicated JTCSV entries and CLI | Separate specialized packages may have smaller individual scope |
+| Long production history and dialect breadth | Young project; verify unusual inputs explicitly | csv-parse and Papa Parse have a longer public track record |
 
-## 📊 Feature Comparison Matrix
+These are API distinctions, not an assertion that one library is best for every
+project. A Web Worker moving work off the main thread does not itself establish
+bounded memory, and an array-returning API is not the same contract as streaming
+records. JTCSV inspection returns a bounded preview, not the full imported dataset.
 
-| Feature | JTCSV | Papa Parse | csv-parser | csvtojson | neat-csv |
-|---------|:-----:|:----------:|:----------:|:---------:|:--------:|
-| **Core Features** |
-| CSV → JSON | ✅ | ✅ | ✅ | ✅ | ✅ |
-| JSON → CSV | ✅ | ✅ | ❌ | ✅ | ❌ |
-| TSV Support | ✅ | ⚠️ | ⚠️ | ⚠️ | ⚠️ |
-| NDJSON Support | ✅ | ❌ | ❌ | ❌ | ❌ |
-| **TypeScript** |
-| Full TypeScript | ✅ | ⚠️ @types | ❌ | ⚠️ @types | ⚠️ @types |
-| Strict Types | ✅ | ❌ | ❌ | ❌ | ❌ |
-| Generic Types | ✅ | ❌ | ❌ | ❌ | ❌ |
-| **Streaming** |
-| Node.js Streams | ✅ | ⚠️ Limited | ✅ | ❌ | ❌ |
-| Web Streams | ✅ | ❌ | ❌ | ❌ | ❌ |
-| Async Iterator | ✅ | ❌ | ✅ | ❌ | ❌ |
-| **Browser** |
-| Browser Support | ✅ | ✅ | ❌ | ❌ | ❌ |
-| Web Workers | ✅ | ❌ | ❌ | ❌ | ❌ |
-| Bundle Size (min) | ~85KB | ~26KB | ~12KB | ~45KB | ~4KB |
-| **Performance** |
-| Fast Path | ✅ | ❌ | ✅ | ❌ | ❌ |
-| Memory Efficient | ✅ | ⚠️ | ✅ | ⚠️ | ✅ |
-| Worker Threads | ✅ | ❌ | ❌ | ❌ | ❌ |
-| **Error Handling** |
-| Custom Error Types | ✅ | ❌ | ❌ | ❌ | ❌ |
-| Line Numbers | ✅ | ✅ | ✅ | ⚠️ | ❌ |
-| Error Recovery | ✅ | ⚠️ | ❌ | ❌ | ❌ |
-| **Security** |
-| CSV Injection Protection | ✅ | ❌ | ❌ | ❌ | ❌ |
-| Path Traversal Protection | ✅ | ❌ | ❌ | ❌ | ❌ |
-| File Size Limits | ✅ | ❌ | ❌ | ⚠️ | ❌ |
-| **Developer Experience** |
-| CLI Tool | ✅ | ❌ | ❌ | ❌ | ❌ |
-| TUI Interface | ✅ | ❌ | ❌ | ❌ | ❌ |
-| Plugin System | ✅ | ❌ | ❌ | ❌ | ❌ |
-| Schema Validation | ✅ | ❌ | ❌ | ⚠️ | ❌ |
-| **Maintenance** |
-| Active Development | ✅ | ⚠️ Slow | ✅ | ⚠️ Slow | ⚠️ Slow |
-| Documentation | ✅ Full | ✅ Good | ⚠️ Basic | ⚠️ Basic | ⚠️ Basic |
-| Test Coverage | >90% | ~70% | ~80% | ~60% | ~70% |
+## Comparable Performance
 
-Legend: ✅ Full Support | ⚠️ Partial/Limited | ❌ Not Supported
+Use the [benchmark methodology](./BENCHMARKS.md), build the current artifacts,
+and record exact parser versions and options. The comparison must verify complete
+equivalent object results before ranking elapsed times. Compact arrays, typed
+objects, repair/validation and string-only parsing perform different work.
 
----
+The current benchmark revision isolates parser/fixture processes and measures
+time and whole-process memory. Peak RSS includes runtime, generated input,
+warmup and retained results; it is not exact allocation by a parser call.
+Generated artifacts are evidence for that machine/run, not universal rankings.
 
-## ⚡ Performance Benchmarks
+No current claim is made that JTCSV is faster, smaller or more memory-efficient
+than all competitors. Optimize the workload your users actually run, then repeat
+correctness, cancellation and memory tests after changing its implementation.
 
-### Small CSV (1MB, ~10K rows)
+## Bundle Costs
 
-| Library | Time (ms) | Memory (MB) |
-|---------|-----------|-------------|
-| JTCSV (fast path) | **38** | 12 |
-| csv-parser | **35** | 10 |
-| Papa Parse | 52 | 15 |
-| csvtojson | 68 | 18 |
-| neat-csv | 45 | 12 |
+Compare gzip with gzip using the same build and include transitive chunks.
+Current local JTCSV budgets are checked by `npm run size`; they are not competitor
+measurements. Node `/csv` is not a browser-safe replacement for `/browser`.
+The new `/import` and `/import/stream` entries are universal standalone modules.
 
-### Medium CSV (10MB, ~100K rows)
+Previous gzip-versus-minified claims and old fixed bundle tables were removed.
+Actual tree-shaken transfer cost depends on the consumer bundler and imports.
 
-| Library | Time (ms) | Memory (MB) |
-|---------|-----------|-------------|
-| JTCSV (streaming) | **280** | 25 |
-| csv-parser | **250** | 22 |
-| Papa Parse | 420 | 85 |
-| csvtojson | 520 | 95 |
-| neat-csv | N/A* | N/A* |
+## API Migration Is Not A Rename
 
-*neat-csv загружает весь файл в память
-
-### Large CSV (100MB, ~1M rows)
-
-| Library | Time (s) | Memory (MB) | Notes |
-|---------|----------|-------------|-------|
-| JTCSV (streaming) | **2.8** | 45 | ✅ Stable |
-| csv-parser | **2.4** | 40 | ✅ Stable |
-| Papa Parse | N/A | N/A | ❌ Memory limit |
-| csvtojson | N/A | N/A | ❌ Memory limit |
-| neat-csv | N/A | N/A | ❌ Memory limit |
-
----
-
-## 🎯 Use Case Recommendations
-
-### Выберите JTCSV если:
-
-- ✅ Вам нужен **TypeScript** с полными типами
-- ✅ Вы работаете с **большими файлами** (>10MB)
-- ✅ Нужен **двусторонний конверт** (CSV ↔ JSON)
-- ✅ Важна **безопасность** (CSV injection protection)
-- ✅ Нужен **streaming** в браузере (Web Workers)
-- ✅ Хотите **CLI инструмент** для работы с CSV
-- ✅ Нужна **интеграция с фреймворками** (React, Express, Next.js)
-
-### Выберите Papa Parse если:
-
-- ✅ Нужна **максимальная совместимость** со старыми браузерами
-- ✅ Важен **маленький bundle size** (~26KB)
-- ✅ Проект уже использует Papa Parse
-
-### Выберите csv-parser если:
-
-- ✅ Нужен **только Node.js**
-- ✅ Важна **максимальная скорость**
-- ✅ Нужен **минимальный footprint**
-
-### Выберите csvtojson если:
-
-- ✅ Нужен **только CSV → JSON**
-- ✅ Используете **特定格式** (custom format)
-
----
-
-## 📦 Bundle Size Comparison
-
-| Library | Minified | Gzipped | Notes |
-|---------|----------|---------|-------|
-| JTCSV (core) | 85KB | 28KB | Full featured |
-| JTCSV (minimal) | 45KB | 15KB | Without streaming |
-| Papa Parse | 26KB | 9KB | Browser optimized |
-| csv-parser | 12KB | 4KB | Node.js only |
-| csvtojson | 45KB | 15KB | Node.js only |
-| neat-csv | 4KB | 2KB | Wrapper around csv-parser |
-
----
-
-## 🔧 API Comparison
-
-### CSV to JSON
-
-```typescript
-// JTCSV
-import { csvToJson } from 'jtcsv';
-const data = csvToJson(csvString, { delimiter: ',' });
-
+```js
 // Papa Parse
-import Papa from 'papaparse';
-const data = Papa.parse(csvString, { header: true }).data;
+const parsed = Papa.parse(csv, { header: true });
+if (parsed.errors.length) {
+  // Apply the application's chosen error policy.
+}
 
-// csv-parser (streaming)
-import csv from 'csv-parser';
-const results = [];
-fs.createReadStream('file.csv')
-  .pipe(csv())
-  .on('data', (data) => results.push(data));
-
-// csvtojson
-import csv from 'csvtojson';
-const data = await csv().fromString(csvString);
+// JTCSV: check structure and retain raw preview diagnostics first.
+import { inspectCsv } from 'jtcsv/import';
+const report = inspectCsv(csv, { requiredColumns: ['id', 'name'] });
+if (!report.valid) {
+  // Display diagnostics; report.data is only the bounded preview.
+}
 ```
 
-### JSON to CSV
+Conversion/coercion defaults, duplicate headers, missing fields, error recovery,
+empty values and callbacks must be reviewed during migration. The codemod helps
+with supported syntax; it does not certify every changed application's behavior.
 
-```typescript
-// JTCSV
+## Security Boundaries
+
+CSV formula protection applies when writing spreadsheet-bound output:
+
+```js
 import { jsonToCsv } from 'jtcsv';
-const csv = jsonToCsv(data, { delimiter: ',' });
-
-// Papa Parse
-import Papa from 'papaparse';
-const csv = Papa.unparse(data);
-
-// csv-parser - ❌ Not supported
-// csvtojson
-import csv from 'csvtojson';
-// ❌ Only CSV → JSON
+const exported = jsonToCsv([{ cell: '=SUM(1,2)' }]);
 ```
 
-### Streaming
+It does not sanitize arbitrary incoming CSV, authorize filesystem access or
+validate business rules. Use explicit import constraints, file/record/field
+budgets, trusted transforms and application authorization. Schema regexes have
+an execution budget; this is not a sandbox for running untrusted JavaScript.
 
-```typescript
-// JTCSV
-import { createCsvToJsonStream } from 'jtcsv';
-const stream = createCsvToJsonStream({ chunkSize: 1000 });
+Installed production dependency audits and source/artifact checks are release
+gates, not proof of the absence of unknown vulnerabilities. The separate Excel
+backport has its own dependency and maintenance boundary; it is not part of the
+dependency-free core conversion code.
 
-// Papa Parse - ⚠️ Limited streaming
-import Papa from 'papaparse';
-Papa.parse(fs.createReadStream('file.csv'), {
-  step: (row) => console.log(row)
-});
-
-// csv-parser
-import csv from 'csv-parser';
-fs.createReadStream('file.csv').pipe(csv());
-```
-
----
-
-## 🛡️ Security Features
-
-| Feature | JTCSV | Papa Parse | csv-parser |
-|---------|:-----:|:----------:|:----------:|
-| CSV Injection Protection | ✅ | ❌ | ❌ |
-| Path Traversal Protection | ✅ | ❌ | ❌ |
-| File Size Limits | ✅ | ❌ | ❌ |
-| Memory Limits | ✅ | ❌ | ❌ |
-| Input Validation | ✅ | ⚠️ | ⚠️ |
-
-### CSV Injection Example
-
-```typescript
-// JTCSV automatically sanitizes dangerous formulas
-const csv = `name,email
-"=CMD|'calc'","test@test.com"
-"+CMD|'calc'","test2@test.com"
-"-CMD|'calc'","test3@test.com"
-"@CMD|'calc'","test4@test.com"`;
-
-const data = csvToJson(csv, { preventCsvInjection: true });
-// Result: Dangerous prefixes are escaped
-```
-
----
-
-## 📈 npm Stats (February 2026)
-
-| Library | Weekly Downloads | Stars | Dependents |
-|---------|-----------------|-------|------------|
-| Papa Parse | ~2.5M | 11K+ | 5K+ |
-| csv-parser | ~800K | 1.3K | 1K+ |
-| csvtojson | ~400K | 2.4K | 500+ |
-| JTCSV | ~5K | ~100 | 50+ |
-| neat-csv | ~200K | 200+ | 100+ |
-
----
-
-## 🤔 FAQ
-
-### Почему JTCSV имеет больший bundle size?
-
-JTCSV включает больше функций из коробки:
-- Двусторонняя конверсия (CSV ↔ JSON)
-- Streaming API
-- Web Workers support
-- CLI tool
-- Plugin system
-
-Для минимального bundle импортируйте нужный subpath — `jtcsv/csv` тянет
-18.1 KB gzipped вместо 52.4 KB полного barrel.
-
-### Совместим ли JTCSV с Papa Parse API?
-
-Нет, JTCSV имеет свой API. Но миграция простая:
-
-```typescript
-// Papa Parse
-const data = Papa.parse(csv, { header: true }).data;
-
-// JTCSV
-const data = csvToJson(csv, { hasHeaders: true });
-```
-
-### Какой library выбрать для React приложения?
-
-**JTCSV** - лучший выбор для React:
-- TypeScript поддержка
-- React Hook Form интеграция
-- Web Workers для больших файлов
-- Безопасность
-
----
-
-## 📚 Дополнительные ресурсы
+## Further Reading
 
 - [Getting Started](./GETTING_STARTED.md)
 - [Performance Guide](./PERFORMANCE.md)
-- [Security Guide](https://github.com/Linol-Hamelton/jtcsv/blob/main/SECURITY.md)
+- [Benchmark Methodology](./BENCHMARKS.md)
 - [Migration from Papa Parse](./MIGRATION_PAPAPARSE.md)
 - [Migration from csvtojson](./MIGRATION_CSVTOJSON.md)
-
----
-
-**Нашли ошибку?** Создайте issue на [GitHub](https://github.com/Linol-Hamelton/jtcsv/issues)
+- [Security Policy](https://github.com/Linol-Hamelton/jtcsv/blob/main/SECURITY.md)

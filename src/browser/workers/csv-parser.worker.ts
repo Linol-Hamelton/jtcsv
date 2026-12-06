@@ -4,19 +4,22 @@
 // Импорт функций парсинга (они будут bundled вместе с worker)
 import { csvToJson } from '../csv-to-json-browser';
 import { jsonToCsv } from '../json-to-csv-browser';
+import { ConfigurationError } from '../errors-browser';
 
 const textDecoder = new TextDecoder('utf-8');
 
 // Кеш для повторного использования результатов
-const cache = new Map();
-const CACHE_MAX_SIZE = 50;
-const CACHE_TTL = 5 * 60 * 1000; // 5 минут
+const cache = new Map<string, { data: any[]; timestamp: number; bytes: number }>();
+let cacheBytes = 0;
+let cacheLimits = { cacheMaxEntries: 50, cacheMaxBytes: 16 * 1024 * 1024, cacheTtl: 300000 };
 
 // Статистика worker
 const stats = {
   tasksProcessed: 0,
   cacheHits: 0,
   cacheMisses: 0,
+  cacheEvictions: 0,
+  cacheExpirations: 0,
   totalProcessingTime: 0,
   averageProcessingTime: 0
 };
@@ -27,24 +30,37 @@ const stats = {
  * @param {Object} options - Опции парсинга
  * @returns {string} Ключ кеша
  */
-function generateCacheKey(csv, options) {
-  // Простой хэш для CSV строки
-  let hash = 0;
-  for (let i = 0; i < csv.length; i++) {
-    const char = csv.charCodeAt(i);
-    hash = ((hash << 5) - hash) + char;
-    hash = hash & hash; // Convert to 32bit integer
+function generateCacheKey(csv, options): string | null {
+  // Only JSON-safe plain options have a lossless serialized identity. Never
+  // reuse results for callbacks, cyclic/rich values or side-effecting hooks.
+  const visited = new Set();
+  const isJson = (value): boolean => {
+    if (value === null || typeof value === 'string' || typeof value === 'boolean') {
+      return true;
+    }
+    if (typeof value === 'number') {
+      return Number.isFinite(value);
+    }
+    if (typeof value !== 'object' || visited.has(value)) {
+      return false;
+    }
+    if (!Array.isArray(value) && Object.getPrototypeOf(value) !== Object.prototype && Object.getPrototypeOf(value) !== null) {
+      return false;
+    }
+    visited.add(value);
+    const valid = Reflect.ownKeys(value).every(key => {
+      const descriptor = Object.getOwnPropertyDescriptor(value, key)!;
+      return !descriptor.enumerable || (typeof key === 'string' && !descriptor.get && !descriptor.set && isJson(descriptor.value));
+    });
+    visited.delete(value);
+    return valid;
+  };
+  if (!cacheLimits.cacheMaxEntries || !cacheLimits.cacheMaxBytes || csv.length * 2 > cacheLimits.cacheMaxBytes ||
+      options.hooks || options.transform || options.schema || options.warnExtraFields || options.memoryWarningThreshold !== undefined || !isJson(options)) {
+    return null;
   }
-  
-  // Добавление опций в хэш
-  const optionsStr = JSON.stringify(options);
-  for (let i = 0; i < optionsStr.length; i++) {
-    const char = optionsStr.charCodeAt(i);
-    hash = ((hash << 5) - hash) + char;
-    hash = hash & hash;
-  }
-  
-  return `csv-${hash.toString(36)}-${optionsStr.length}`;
+  const key = JSON.stringify([csv, options]);
+  return key.length * 2 <= cacheLimits.cacheMaxBytes ? key : null;
 }
 
 /**
@@ -53,17 +69,35 @@ function generateCacheKey(csv, options) {
 function cleanupCache() {
   const now = Date.now();
   for (const [key, entry] of cache.entries()) {
-    if (now - entry.timestamp > CACHE_TTL) {
+    if (now - entry.timestamp >= cacheLimits.cacheTtl) {
       cache.delete(key);
+      cacheBytes -= entry.bytes;
+      stats.cacheExpirations++;
     }
   }
-  
-  // Ограничение размера кеша
-  if (cache.size > CACHE_MAX_SIZE) {
-    const oldestKey = Array.from(cache.entries())
-      .sort((a, b) => a[1].timestamp - b[1].timestamp)[0][0];
-    cache.delete(oldestKey);
+
+  // FIFO insertion order is deterministic even when timestamps are equal.
+  while (cache.size > cacheLimits.cacheMaxEntries || cacheBytes > cacheLimits.cacheMaxBytes) {
+    const key = cache.keys().next().value!;
+    cacheBytes -= cache.get(key)!.bytes;
+    cache.delete(key);
+    stats.cacheEvictions++;
   }
+}
+
+function configureCache(options = {}) {
+  if (!options || typeof options !== 'object' || Array.isArray(options)) {
+    throw new ConfigurationError('Worker cache options must be an object');
+  }
+  const limits = { ...cacheLimits, ...options };
+  for (const [name, value] of Object.entries(limits)) {
+    if (!['cacheMaxEntries', 'cacheMaxBytes', 'cacheTtl'].includes(name) ||
+        !Number.isSafeInteger(value) || value < (name === 'cacheTtl' ? 1 : 0)) {
+      throw new ConfigurationError(`Invalid worker cache option ${name}`);
+    }
+  }
+  cacheLimits = limits;
+  cleanupCache();
 }
 
 /**
@@ -77,9 +111,10 @@ function parseCSVWithProgress(csv, options, sendProgress) {
   const startTime = performance.now();
   
   // Проверка кеша
+  cleanupCache();
   const cacheKey = generateCacheKey(csv, options);
-  if (cache.has(cacheKey)) {
-    const cached = cache.get(cacheKey);
+  if (cacheKey !== null && cache.has(cacheKey)) {
+    const cached = cache.get(cacheKey)!;
     stats.cacheHits++;
     
     // Отправка мгновенного прогресса для кешированных данных
@@ -92,55 +127,34 @@ function parseCSVWithProgress(csv, options, sendProgress) {
       });
     }
     
-    return cached.data;
+    return cached.data.map(row => ({ ...row }));
   }
   
   stats.cacheMisses++;
   
-  // Разделение на chunks для прогресса
-  const CHUNK_SIZE = 10000; // строк в chunk
-  const lines = csv.split('\n');
-  const totalLines = lines.length;
-  
-  let result = [];
-  let processedLines = 0;
-  
-  // Обработка по chunks
-  for (let i = 0; i < lines.length; i += CHUNK_SIZE) {
-    const chunk = lines.slice(i, i + CHUNK_SIZE).join('\n');
-    const chunkResult = csvToJson(chunk, options);
-    result = result.concat(chunkResult);
-    
-    processedLines = Math.min(i + CHUNK_SIZE, totalLines);
-    
-    // Отправка прогресса
-    if (sendProgress) {
-      const percentage = (processedLines / totalLines) * 100;
-      const elapsed = (performance.now() - startTime) / 1000;
-      const speed = processedLines / elapsed;
-      
-      sendProgress({
-        processed: processedLines,
-        total: totalLines,
-        percentage: percentage,
-        speed: speed,
-        elapsed: elapsed
-      });
-    }
-    
-    // Даем возможность обработать другие задачи
-    if (i % (CHUNK_SIZE * 10) === 0) {
-      // Небольшая пауза для неблокирующей обработки
-      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1);
-    }
+  // Keep the header and quoted multiline records in one tokenizer invocation.
+  // This is off-main-thread batch parsing, not incremental File streaming.
+  const result = csvToJson(csv, options);
+  if (sendProgress) {
+    const elapsed = (performance.now() - startTime) / 1000;
+    sendProgress({
+      processed: result.length,
+      total: result.length,
+      percentage: 100,
+      speed: elapsed > 0 ? result.length / elapsed : 0,
+      elapsed
+    });
   }
   
   // Сохранение в кеш
-  cache.set(cacheKey, {
-    data: result,
-    timestamp: Date.now(),
-    size: csv.length
-  });
+  if (cacheKey !== null) {
+    // Account UTF-16 key + serialized result bytes, not JS-engine heap overhead.
+    const bytes = 2 * (cacheKey.length + JSON.stringify(result).length);
+    if (bytes <= cacheLimits.cacheMaxBytes) {
+      cache.set(cacheKey, { data: result.map(row => ({ ...row })), timestamp: Date.now(), bytes });
+      cacheBytes += bytes;
+    }
+  }
   
   // Очистка кеша если нужно
   cleanupCache();
@@ -174,20 +188,16 @@ function validateCSV(csv, options) {
   const startTime = performance.now();
   
   try {
-    // Быстрый парсинг для валидации
-    const sampleSize = Math.min(1000, csv.split('\n').length);
-    const sample = csv.split('\n').slice(0, sampleSize).join('\n');
-    
-    const result = csvToJson(sample, options);
+    const result = csvToJson(csv, options);
     
     const processingTime = performance.now() - startTime;
     
     return {
       valid: true,
       sampleSize: result.length,
-      estimatedTotalRows: csv.split('\n').length,
+      estimatedTotalRows: result.length,
       processingTime: processingTime,
-      estimatedFullProcessingTime: (processingTime / sampleSize) * csv.split('\n').length
+      estimatedFullProcessingTime: processingTime
     };
   } catch (error) {
     return {
@@ -203,10 +213,12 @@ function validateCSV(csv, options) {
  * @returns {Object} Статистика
  */
 function getStats() {
+  cleanupCache();
   return {
     ...stats,
     cacheSize: cache.size,
-    cacheKeys: Array.from(cache.keys())
+    cacheBytes,
+    ...cacheLimits
   };
 }
 
@@ -215,8 +227,11 @@ function getStats() {
  */
 function clearCache() {
   cache.clear();
+  cacheBytes = 0;
   stats.cacheHits = 0;
   stats.cacheMisses = 0;
+  stats.cacheEvictions = 0;
+  stats.cacheExpirations = 0;
 }
 
 function decodeCsvInput(input) {
@@ -237,6 +252,14 @@ self.onmessage = function (event) {
   const { data } = event;
   
   switch (data.type) {
+  case 'INIT':
+    try {
+      configureCache(data.options);
+      self.postMessage({ type: 'INITIALIZED' });
+    } catch (error) {
+      self.postMessage({ type: 'ERROR', code: error.code, message: error.message, details: error.details });
+    }
+    break;
   case 'EXECUTE':
     handleExecute(data);
     break;
@@ -346,6 +369,15 @@ function handleExecute(commandData) {
       });
       break;
     }
+
+    case 'getStats':
+      self.postMessage({ type: 'RESULT', taskId, data: getStats() });
+      break;
+
+    case 'clearCache':
+      clearCache();
+      self.postMessage({ type: 'RESULT', taskId, data: null });
+      break;
         
     default:
       throw new Error(`Unknown method: ${method}`);
@@ -354,6 +386,7 @@ function handleExecute(commandData) {
     self.postMessage({
       type: 'ERROR',
       taskId,
+      name: error.name,
       message: error.message,
       stack: error.stack,
       code: error.code,

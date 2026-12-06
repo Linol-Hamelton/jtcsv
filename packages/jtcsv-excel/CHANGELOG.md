@@ -1,5 +1,21 @@
 # jtcsv-excel
 
+## 4.0.0
+
+Prepared locally; not yet published.
+
+### Major Changes
+
+- Require jtcsv ^6.0.0 and directly depend on jtcsv-exceljs 4.4.0 instead of the
+  vulnerable official ExcelJS peer. No root overrides or hidden dependency fork.
+- Use `JtcsvExcel.ExcelJS` for raw workbook/CSV/streaming classes. A separate
+  application's `require('exceljs')` is not constructor-identical to this engine.
+- Correct CJS declarations to describe the actual package and runtime methods.
+- Preserve Node 18.17+, rich workbook roundtrips, ZIP64, streaming/backpressure
+  and error/cancellation cleanup; old upstream browser dist is not supplied.
+- Publish the exact backport dependency before this adapter. Both are currently
+  local preparation artifacts, not evidence of registry availability.
+
 ## 3.0.0
 
 ### Patch Changes

@@ -1,13 +1,12 @@
 # How-to Guides for jtcsv
 
-## Interactive basic usage
-<iframe
-  src="https://stackblitz.com/github/Linol-Hamelton/jtcsv?embed=1&file=docs/embeds/basic.js&view=editor"
-  width="100%"
-  height="520"
-  style="border:0;border-radius:12px;overflow:hidden;"
-  title="JTCSV Basic Usage (StackBlitz)"
-></iframe>
+## Tested Basic Usage
+
+This Node CommonJS example uses the public package exports. Run it from this
+repository after `npm run build` with `node docs/embeds/basic.js`. It also runs
+in the mandatory examples smoke set; a remote editor link is not a runtime test.
+
+<<< ./embeds/basic.js
 
 ## Export Database to CSV in 5 Lines
 

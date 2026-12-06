@@ -35,7 +35,7 @@ const DIST = path.join(REPO_ROOT, 'dist');
 
 // Bundles built for the browser: they must not reach for a Node global or
 // import a node: builtin — bundlers and CDNs choke on the bare specifier.
-const BROWSER_BUNDLES = new Set(['jtcsv.mjs', 'jtcsv-workers.mjs']);
+const BROWSER_BUNDLES = new Set(['jtcsv.mjs', 'jtcsv-workers.mjs', 'import.mjs', 'import-stream.mjs']);
 
 // CommonJS globals that do not exist in an ES module, and the identifier the
 // rollup banner introduces to restore each. Matching on the shim name rather

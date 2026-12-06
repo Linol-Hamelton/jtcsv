@@ -1,5 +1,5 @@
 # Recipe 03: Transform CSV (rename, filter, map)
-Current version: 3.1.0
+Prepared for jtcsv 6.0 (check npm before installing)
 
 ## Goal
 Rename columns, filter rows, and apply transformations during parsing.

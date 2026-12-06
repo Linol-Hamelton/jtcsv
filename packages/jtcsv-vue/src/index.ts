@@ -8,8 +8,11 @@
  * @module jtcsv-vue
  */
 
-import { inject, ref } from 'vue';
-import type { App, Plugin, InjectionKey, Ref, Directive } from 'vue';
+import { computed, getCurrentScope, inject, onScopeDispose, ref, shallowRef } from 'vue';
+import type { App, Plugin, InjectionKey, Ref, ComputedRef, Directive } from 'vue';
+import { inspectCsvStream } from 'jtcsv/import/stream';
+import type { CsvImportSource, CsvImportStreamOptions, CsvImportReport, CsvImportProgress } from 'jtcsv/import/stream';
+export type { CsvImportSource, CsvImportStreamOptions, CsvImportReport, CsvImportProgress } from 'jtcsv/import/stream';
 import {
   csvToJson,
   jsonToCsv,
@@ -104,23 +107,36 @@ function buildInstance(opts: VuePluginOptions): JtcsvVueInstance {
  */
 export const csvUploadDirective: Directive<HTMLInputElement, CsvUploadDirectiveBinding> = {
   mounted(el, binding) {
+    const state = { binding: binding.value, generation: 0, disposed: false };
     const handler = async (event: Event) => {
       const target = event.target as HTMLInputElement | null;
       const file = target?.files?.[0];
       if (!file) return;
-      const { onLoad, onError, options } = binding.value || {};
+      const generation = ++state.generation;
+      const { onLoad, onError, options } = state.binding || {};
       try {
         const data = await parseCsvFile(file, options || {});
-        if (onLoad) onLoad(data, file);
+        if (!state.disposed && generation === state.generation && onLoad) onLoad(data, file);
       } catch (err) {
-        if (onError) onError(err as Error, file);
+        if (!state.disposed && generation === state.generation && onError) onError(err as Error, file);
       }
     };
     // Store handler so unmounted can remove it.
+    (el as any).__jtcsvCsvUploadState = state;
     (el as any).__jtcsvCsvUploadHandler = handler;
     el.addEventListener('change', handler);
   },
+  updated(el, binding) {
+    const state = (el as any).__jtcsvCsvUploadState;
+    if (state) {
+      state.binding = binding.value;
+      state.generation++;
+    }
+  },
   unmounted(el) {
+    const state = (el as any).__jtcsvCsvUploadState;
+    if (state) state.disposed = true;
+    delete (el as any).__jtcsvCsvUploadState;
     const handler = (el as any).__jtcsvCsvUploadHandler;
     if (handler) {
       el.removeEventListener('change', handler);
@@ -243,44 +259,264 @@ export function useCsvUpload(opts: UseCsvUploadOptions = {}): UseCsvUploadReturn
   const isParsing = ref(false);
   const error = ref<Error | null>(null);
   const isDragging = ref(false);
+  let generation = 0;
+  let disposed = false;
+  if (getCurrentScope()) onScopeDispose(() => { disposed = true; generation++; });
 
   const handleFiles = async (
     files: FileList | File[] | null | undefined,
   ): Promise<any[] | null> => {
     const fileList = files ? Array.from(files as any) : [];
     const file = fileList[0] as File | undefined;
-    if (!file) return null;
+    if (!file || disposed) return null;
+    const operation = ++generation;
     isParsing.value = true;
     error.value = null;
     try {
       const data = await parseCsvFile(file, parseOptions || {});
+      if (disposed || operation !== generation) return null;
       if (onParsed) onParsed(data, file);
       return data;
     } catch (err) {
+      if (disposed || operation !== generation) return null;
       const e = err as Error;
       error.value = e;
       if (onError) onError(e, file);
       return null;
     } finally {
-      isParsing.value = false;
+      if (!disposed && operation === generation) isParsing.value = false;
     }
   };
 
   const onDragOver = (event: DragEvent) => {
     event.preventDefault();
-    isDragging.value = true;
+    if (!disposed) isDragging.value = true;
   };
   const onDragLeave = (_event: DragEvent) => {
-    isDragging.value = false;
+    if (!disposed) isDragging.value = false;
   };
   const onDrop = async (event: DragEvent): Promise<any[] | null> => {
     event.preventDefault();
-    isDragging.value = false;
+    if (!disposed) isDragging.value = false;
     const files = event.dataTransfer?.files;
     return handleFiles(files);
   };
 
   return { isParsing, error, isDragging, handleFiles, onDragOver, onDragLeave, onDrop };
+}
+
+export type CsvImportStatus = 'idle' | 'inspecting' | 'complete' | 'cancelled' | 'error';
+
+export interface UseCsvImportOptions extends CsvImportStreamOptions {
+  onComplete?: (_report: CsvImportReport) => void | Promise<void>;
+  onError?: (_error: Error) => void | Promise<void>;
+}
+
+export interface UseCsvImportReturn {
+  inspect: (_source: CsvImportSource, _overrides?: CsvImportStreamOptions) => Promise<CsvImportReport | null>;
+  cancel: () => void;
+  reset: () => void;
+  report: Ref<CsvImportReport | null>;
+  progress: Ref<CsvImportProgress | null>;
+  error: Ref<Error | null>;
+  status: Ref<CsvImportStatus>;
+  isInspecting: ComputedRef<boolean>;
+}
+
+function normalizeError(error: unknown): Error {
+  return error instanceof Error ? error : new Error(String(error));
+}
+
+/**
+ * Inspect bounded CSV previews without buffering the full source. Options are
+ * shallow-snapshotted on each inspect call; refs/getters are not unwrapped.
+ * New inspections cancel previous work. Invalid CSV completes with a report;
+ * cancellation returns null, and thrown onError callbacks reject inspect.
+ */
+export function useCsvImport(options: UseCsvImportOptions = {}): UseCsvImportReturn {
+  const report = shallowRef<CsvImportReport | null>(null);
+  const progress = shallowRef<CsvImportProgress | null>(null);
+  const error = shallowRef<Error | null>(null);
+  const status = ref<CsvImportStatus>('idle');
+  let disposed = false;
+  let generation = 0;
+  let active: { controller: AbortController; detach: () => void } | null = null;
+
+  const cancel = () => {
+    const operation = active;
+    if (!operation) {
+      return;
+    }
+    active = null;
+    operation.detach();
+    status.value = 'cancelled';
+    operation.controller.abort();
+  };
+  const reset = () => {
+    if (disposed) {
+      return;
+    }
+    const requested = ++generation;
+    cancel();
+    const current = () => !disposed && generation === requested;
+    if (!current()) {
+      return;
+    }
+    report.value = null;
+    if (!current()) {
+      return;
+    }
+    progress.value = null;
+    if (!current()) {
+      return;
+    }
+    error.value = null;
+    if (!current()) {
+      return;
+    }
+    status.value = 'idle';
+  };
+  if (getCurrentScope()) {
+    onScopeDispose(() => {
+      disposed = true;
+      cancel();
+    });
+  }
+
+  const inspect = async (source: CsvImportSource, overrides: CsvImportStreamOptions = {}): Promise<CsvImportReport | null> => {
+    if (disposed) {
+      return null;
+    }
+    const requested = ++generation;
+    cancel();
+    if (disposed || generation !== requested) {
+      return null;
+    }
+    const operation = { controller: new AbortController(), detach: () => {} };
+    active = operation;
+    const current = () => !disposed && active === operation && !operation.controller.signal.aborted;
+    // Interrupt even a pending user callback, while still observing its rejection.
+    const wait = <T>(pending: Promise<T>): Promise<T> => new Promise((resolve, reject) => {
+      const signal = operation.controller.signal;
+      const aborted = () => {
+        signal.removeEventListener('abort', aborted);
+        reject(signal.reason);
+      };
+      signal.addEventListener('abort', aborted, { once: true });
+      pending.then(value => {
+        signal.removeEventListener('abort', aborted);
+        resolve(value);
+      }, failure => {
+        signal.removeEventListener('abort', aborted);
+        reject(failure);
+      });
+      if (signal.aborted) {
+        aborted();
+      }
+    });
+    let onError: UseCsvImportOptions['onError'];
+    try {
+      // Each write can synchronously reset, dispose, or start a newer inspection.
+      report.value = null;
+      if (!current()) {
+        return null;
+      }
+      progress.value = null;
+      if (!current()) {
+        return null;
+      }
+      error.value = null;
+      if (!current()) {
+        return null;
+      }
+      status.value = 'inspecting';
+      if (!current()) {
+        return null;
+      }
+      const { onComplete, onError: errorCallback, onProgress, signal, ...streamOptions } = { ...options, ...overrides };
+      onError = errorCallback;
+      if (onProgress !== undefined && typeof onProgress !== 'function') {
+        throw new TypeError('onProgress must be a function');
+      }
+      if (signal !== undefined) {
+        if (!signal || typeof signal.aborted !== 'boolean' || typeof signal.addEventListener !== 'function' || typeof signal.removeEventListener !== 'function') {
+          throw new TypeError('signal must be an AbortSignal');
+        }
+        const aborted = () => {
+          if (active === operation) {
+            cancel();
+          }
+        };
+        operation.detach = () => signal.removeEventListener('abort', aborted);
+        signal.addEventListener('abort', aborted, { once: true });
+        if (signal.aborted) {
+          aborted();
+        }
+      }
+      if (!current()) {
+        return null;
+      }
+      const result = await wait(inspectCsvStream(source, {
+        ...streamOptions,
+        signal: operation.controller.signal,
+        onProgress: async event => {
+          if (!current()) {
+            return;
+          }
+          progress.value = event;
+          if (current()) {
+            await onProgress?.(event);
+          }
+        }
+      }));
+      if (!current()) {
+        return null;
+      }
+      await wait(Promise.resolve().then(() => {
+        if (current()) {
+          return onComplete?.(result);
+        }
+      }));
+      if (!current()) {
+        return null;
+      }
+      report.value = result;
+      if (!current()) {
+        return null;
+      }
+      status.value = 'complete';
+      return current() ? result : null;
+    } catch (failure) {
+      if (!current()) {
+        return null;
+      }
+      const normalized = normalizeError(failure);
+      error.value = normalized;
+      if (!current()) {
+        return null;
+      }
+      status.value = 'error';
+      try {
+        await wait(Promise.resolve().then(() => {
+          if (current()) {
+            return onError?.(normalized);
+          }
+        }));
+      } catch (callbackError) {
+        if (!current()) {
+          return null;
+        }
+        throw callbackError;
+      }
+      return null;
+    } finally {
+      operation.detach();
+      if (active === operation) {
+        active = null;
+      }
+    }
+  };
+  return { inspect, cancel, reset, report, progress, error, status, isInspecting: computed(() => status.value === 'inspecting') };
 }
 
 /**

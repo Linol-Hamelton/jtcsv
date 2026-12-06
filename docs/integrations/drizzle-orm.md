@@ -1,5 +1,5 @@
 # Drizzle ORM integration
-Current version: 3.1.0
+Prepared for jtcsv 6.0 (check npm before installing)
 
 ## Problem
 Import CSV into a SQL database using Drizzle ORM.

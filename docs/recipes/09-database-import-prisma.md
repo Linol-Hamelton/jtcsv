@@ -1,5 +1,5 @@
 # Recipe 09: Database import/export with Prisma
-Current version: 3.1.0
+Prepared for jtcsv 6.0 (check npm before installing)
 
 ## Goal
 Convert a CSV file into database rows using Prisma.

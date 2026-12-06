@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+/* eslint-disable @typescript-eslint/no-require-imports */
 /**
  * Sync every hardcoded version constant in the source tree with
  * package.json#version.
@@ -22,7 +23,7 @@
  * report the package version verbatim; which bundle you loaded is
  * already evident from the import path.
  *
- * Wired into `prepublishOnly` so every publish ships versions in sync.
+ * Sync runs before builds; read-only --check runs during publishing.
  * Also can be run standalone via `npm run sync:cli-version`.
  *
  * Idempotent: running it twice with the same package.json yields the
@@ -32,28 +33,27 @@ const fs = require('fs');
 const path = require('path');
 
 const REPO_ROOT = path.resolve(__dirname, '..');
-const PKG_PATH = path.join(REPO_ROOT, 'package.json');
 
 // Each target names the file, the regex capturing (prefix)(version)(suffix),
 // and a label for the log line.
 const TARGETS = [
   {
     label: 'bin/jtcsv.ts VERSION',
-    file: path.join(REPO_ROOT, 'bin', 'jtcsv.ts'),
+    file: 'bin/jtcsv.ts',
     // const VERSION = '3.2.3';  — single-quoted only, the canonical style.
     re: /^(\s*const VERSION\s*=\s*)'([^']+)'(\s*;\s*)$/m,
     hint: "a `const VERSION = '...'` line"
   },
   {
     label: 'src/browser/index.ts version',
-    file: path.join(REPO_ROOT, 'src', 'browser', 'index.ts'),
+    file: 'src/browser/index.ts',
     // version: '3.2.3'  — the last field of the exported jtcsv object.
     re: /^(\s*version:\s*)'([^']+)'(\s*)$/m,
     hint: "a `version: '...'` field"
   },
   {
     label: 'src/browser/core.ts version',
-    file: path.join(REPO_ROOT, 'src', 'browser', 'core.ts'),
+    file: 'src/browser/core.ts',
     re: /^(\s*version:\s*)'([^']+)'(\s*)$/m,
     hint: "a `version: '...'` field"
   }
@@ -63,37 +63,52 @@ function readJSON(p) {
   return JSON.parse(fs.readFileSync(p, 'utf8'));
 }
 
-const pkg = readJSON(PKG_PATH);
-const desiredVersion = pkg.version;
-if (!desiredVersion || typeof desiredVersion !== 'string') {
-  console.error('sync-cli-version: package.json#version missing or not a string');
-  process.exit(1);
+function syncVersions(root = REPO_ROOT, checkOnly = false) {
+  const pkg = readJSON(path.join(root, 'package.json'));
+  const desiredVersion = pkg.version;
+  if (!desiredVersion || typeof desiredVersion !== 'string') {
+    throw new Error('sync-cli-version: package.json#version missing or not a string');
+  }
+
+  for (const { label, file: relative, re, hint } of TARGETS) {
+    const file = path.join(root, relative);
+    const original = fs.readFileSync(file, 'utf8');
+    const match = original.match(re);
+    if (!match) {
+      throw new Error(`sync-cli-version: no ${hint} found in ${relative}`);
+    }
+
+    const currentVersion = match[2];
+    if (currentVersion === desiredVersion) {
+      console.log(`sync-cli-version: ${label} already at ${desiredVersion}.`);
+      continue;
+    }
+
+    if (checkOnly) {
+      throw new Error(`sync-cli-version: ${label} is ${currentVersion}, expected ${desiredVersion}. Run npm run build.`);
+    }
+
+    fs.writeFileSync(file, original.replace(re, `$1'${desiredVersion}'$3`));
+    console.log(`sync-cli-version: ${label} ${currentVersion} -> ${desiredVersion}`);
+
+    // Verify by re-reading — defensive.
+    const verify = fs.readFileSync(file, 'utf8').match(re);
+    if (!verify || verify[2] !== desiredVersion) {
+      throw new Error('sync-cli-version: verification re-read failed; file may be corrupt');
+    }
+  }
+
 }
 
-for (const { label, file, re, hint } of TARGETS) {
-  const original = fs.readFileSync(file, 'utf8');
-  const match = original.match(re);
-  if (!match) {
-    console.error(`sync-cli-version: no ${hint} found in ${path.relative(REPO_ROOT, file)}`);
-    console.error('Add such a line or update this script if the format changed.');
-    process.exit(1);
-  }
-
-  const currentVersion = match[2];
-  if (currentVersion === desiredVersion) {
-    console.log(`sync-cli-version: ${label} already at ${desiredVersion}.`);
-    continue;
-  }
-
-  fs.writeFileSync(file, original.replace(re, `$1'${desiredVersion}'$3`));
-  console.log(`sync-cli-version: ${label} ${currentVersion} -> ${desiredVersion}`);
-
-  // Verify by re-reading — defensive.
-  const verify = fs.readFileSync(file, 'utf8').match(re);
-  if (!verify || verify[2] !== desiredVersion) {
-    console.error('sync-cli-version: verification re-read failed — file may be corrupt');
-    process.exit(2);
+if (require.main === module) {
+  try {
+    if (process.argv.slice(2).some(arg => arg !== '--check')) {
+      throw new Error('Usage: sync-cli-version.js [--check]');
+    }
+    syncVersions(REPO_ROOT, process.argv.includes('--check'));
+  } catch (error) {
+    console.error(error.message);
+    process.exitCode = 1;
   }
 }
-
-process.exit(0);
+module.exports = { syncVersions };

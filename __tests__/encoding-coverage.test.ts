@@ -250,12 +250,9 @@ describe('encoding-support', () => {
     expect(result.text).toBe('hi');
   });
 
-  test('25) csvToJsonWithEncoding(any) throws — LOCKED CURRENT (broken path)', async () => {
-    // The stub at src/utils/encoding-support.ts throws an Error after the
-    // detect-and-convert step. Lock the current behaviour.
-    await expect(csvToJsonWithEncoding('a,b\n1,2')).rejects.toThrow(
-      /csvToJson function not available/i
-    );
+  test('25) csvToJsonWithEncoding parses decoded text through the public parser', async () => {
+    await expect(csvToJsonWithEncoding('a,b\n1,2', { parseNumbers: true }))
+      .resolves.toEqual([{ a: 1, b: 2 }]);
   });
 });
 

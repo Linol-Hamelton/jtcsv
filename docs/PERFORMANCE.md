@@ -1,67 +1,89 @@
+# Performance And Memory
 
-﻿# JTCSV Performance
+## Measure The Actual Work
 
-## Benchmark Summary (Node.js 22, 10K rows/records)
+The previous January ranking mixed compact arrays, objects and different typing
+policies. Its speedup and memory claims are withdrawn. Use the corrected
+[benchmark methodology](./BENCHMARKS.md) and generated reports from the exact
+build/runtime before making comparisons or changing a hot path.
 
-CSV -> JSON (10K rows)
+Record byte size, rows/columns, quoting/multiline/Unicode content, output shape,
+coercion/validation settings, warmup/iterations, parser versions and machine/runtime.
+Verify complete results before interpreting a timing. A parser that drops data
+is not a faster equivalent implementation.
 
-| Library | Time | Memory | Rank |
-|---------|------|--------|------|
-| JTCSV (FastPath Compact) | 16.79 ms | 4.47 MB | 1st |
-| JTCSV (FastPath Stream) | 18.27 ms | 6.03 MB | 2nd |
-| JTCSV | 19.76 ms | 8.96 MB | 3rd |
-| PapaParse | 21.57 ms | 6.97 MB | 4th |
-| csv-parser | 30.52 ms | 6.53 MB | 5th |
+## Pick An API By Its Memory Contract
 
-JSON -> CSV (10K records)
+| API | Input / Result | Important Limit |
+|---|---|---|
+| `csvToJson` | Loaded string to full result | Input and output remain resident |
+| `csvToJsonIterator` | Loaded string to iterator | Does not make file loading incremental; whole-result hooks may buffer |
+| Node Transform parser | Incremental input and records | Downstream must respect backpressure and avoid accumulating all rows |
+| `inspectCsv` | Loaded string to bounded report | Input is already resident, preview is not the full import |
+| `inspectCsvStream` | File/Blob/Web/AsyncIterable to bounded report | One current record, preview/errors and upstream chunk still consume memory |
+| Worker conversion | Batch work off the main thread | Input/result transfer and worker startup have overhead; not bounded streaming |
 
-| Library | Time | Memory | Rank |
-|---------|------|--------|------|
-| JTCSV | 11.21 ms | 4.77 MB | 1st |
-| json2csv | 12.27 ms | 12.11 MB | 2nd |
+Use record/field/preview/error budgets appropriate to the application. An
+arbitrary producer can allocate a giant chunk before passing it to the inspector;
+its `chunkSize` option cannot undo that allocation. File/Blob slicing is controlled
+by the inspector. Cancellation requires cooperation from external asynchronous I/O.
 
-## Scaling (JTCSV only)
+## Existing Fast Paths
 
-| Rows/Records | CSV->JSON Time (FastPath Compact) | JSON->CSV Time (JTCSV) | CSV->JSON Memory | JSON->CSV Memory |
-|--------------|-----------------------------------|------------------------|------------------|------------------|
-| 1,000 | 2.06 ms | 1.04 ms | 2.15 MB | 0.52 MB |
-| 10,000 | 14.68 ms | 8.23 ms | 2.11 MB | 4.14 MB |
-| 100,000 | 164.18 ms | 90.93 ms | 44.93 MB | 34.79 MB |
+Fast paths are implementation choices, not a promise that every option runs in
+parallel or optimized mode. Strict structure, schemas, heterogeneous columns,
+global limits and some transforms intentionally select a safe sequential route.
+Unsupported explicit chunking is rejected instead of silently ignored.
 
-## Performance Optimizations
+Keep output contracts identical when comparing fast and standard paths. Compact
+arrays avoid some object construction, but an application needing objects must
+include that transformation in its end-to-end cost.
 
-JTCSV includes several performance optimizations to ensure maximum speed and minimal memory footprint:
+Do not add caches, object pooling or another parser implementation solely to
+improve a synthetic timing. First establish a bottleneck on representative data,
+then run correctness, security, cleanup and supported-option parity checks.
 
-### 1. Tree‑Shaking and Side‑Effects
-- Added `"sideEffects": false` to `package.json` – enables bundlers (Webpack, Rollup, Vite) to eliminate unused code.
-- Core functions are exported as ES modules for optimal tree‑shaking.
+## Reproducible Quality Gates
 
-### 2. Fast Number/Boolean Parsing
-- Replaced regular‑expression‑based parsing with direct character checks and `parseFloat`.
-- Up to **2× faster** for numeric‑heavy CSV files.
+The December2026 standard-parser optimization copies record/field runs rather
+than concatenating every code unit. Returned values are detached from unrelated
+input storage; a superficially faster slice-only version failed the retained-heap
+review and was not accepted. The paired before/after runner and runtime memory
+regressions are described in [BENCHMARKS](./BENCHMARKS.md).
 
-### 3. Single‑Pass BOM Stripping
-- BOM detection and removal now happen inside the main CSV parser stream, eliminating an extra Transform step.
-- Reduces overhead in streaming scenarios.
+```bash
+npm run build
+npm run size
+npm run verify:import:load
+npm run verify:browser:real
+```
 
-### 4. Optimized Delimiter Detection
-- New algorithm counts delimiter candidates in **one pass** over the first line using a `Set`.
-- Handles ties correctly (returns default `;`).
-- **~30% faster** than previous regex‑based detection.
+The load gate executes generated input, retained large previews, adversarial
+limits and repeated abort/cleanup under a fixed128MiB Node heap. Its larger
+profile is `npm run verify:import:load -- --input-mib=128 --iterations=200`.
+This is not a128MiB RSS guarantee: native buffers, runtime and allocator overhead
+contribute to RSS, and sampled peaks do not capture every instant.
 
-### 5. Object‑Pooling (Planned)
-- Future release will reuse temporary objects to reduce GC pressure in high‑throughput streaming.
+The real-browser gate runs Chromium, Firefox and WebKit using native files,
+streams and workers. A timer must advance during large-file inspection, and
+cancelled/disposed framework operations must not publish stale state. This is
+distinct from Node throughput and does not certify every mobile device/browser.
 
-### 6. Entry Point Simplification
-- Package entry points are limited to 5 stable targets: `/`, `/browser`, `/plugins`, `/cli`, `/schema`.
-- Tree-shaking and selective imports are preferred over extra bundle flavors.
+## Import Cost And Dependencies
 
-## Methodology
+Use dedicated entries instead of the full barrel when appropriate. `npm run size`
+includes transitive local modules and gzip costs, not just tiny entry stubs.
+Browser applications should use `/browser`, `/import` or `/import/stream` rather
+than accidentally pulling a Node entry into their bundle.
 
-- Main benchmark: 5 iterations, average results.
-- Scale benchmark: 3 iterations, JTCSV only.
-- Command: `npm run benchmark`
+Core conversion has no mandatory third-party runtime dependencies. The CLI's
+optional globbing dependency installs by default unless omitted. Excel is a
+separate package/engine with separate runtime dependencies; browser test tooling
+is development-only.
 
-For full details, see `BENCHMARK-RESULTS.md`.
+## Interpretation Limits
 
-Last updated: 2026-01-29
+Current gates provide repeatable regression evidence, not universal performance
+superiority, exhaustive customer validation or an hours-long deployment soak.
+Validate customer fixtures with consent and repeat measurements on the target
+hardware before publishing performance claims or tuning concurrency defaults.

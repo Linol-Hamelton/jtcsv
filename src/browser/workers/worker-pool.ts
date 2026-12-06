@@ -1,567 +1,506 @@
-// Worker Pool для параллельной обработки CSV
-// Использует Comlink для простой коммуникации с Web Workers
+import { ValidationError, ConfigurationError, JTCSVError } from '../errors-browser';
 
-import { ValidationError, ConfigurationError } from '../errors-browser';
+// currentScript is only available while a classic script executes. ESM users
+// should supply workerScript; the document-relative default remains compatible.
+const DEFAULT_WORKER_BASE = typeof document !== 'undefined'
+  ? (document.currentScript as HTMLScriptElement | null)?.src || document.baseURI
+  : (typeof self !== 'undefined' && self.location ? self.location.href : '');
 
-// Проверка поддержки Web Workers
-const WORKERS_SUPPORTED = typeof Worker !== 'undefined';
-
-function isTransferableBuffer(value: unknown): value is ArrayBuffer {
-  if (!(value instanceof ArrayBuffer)) {
-    return false;
-  }
-  if (typeof SharedArrayBuffer !== 'undefined' && value instanceof SharedArrayBuffer) {
-    return false;
-  }
-  return true;
+export interface WorkerPoolOptions {
+  workerScript?: string | URL;
+  workerCount?: number;
+  maxWorkers?: number;
+  maxQueueSize?: number;
+  autoScale?: boolean;
+  idleTimeout?: number;
+  startupTimeout?: number;
+  taskTimeout?: number;
+  cacheMaxEntries?: number;
+  cacheMaxBytes?: number;
+  cacheTtl?: number;
 }
 
-function collectTransferables(args: unknown[]): ArrayBuffer[] | null {
-  const transferables: ArrayBuffer[] = [];
-
-  const collectFromValue = (value: unknown): void => {
-    if (!value) {
-      return;
-    }
-    if (isTransferableBuffer(value)) {
-      transferables.push(value);
-      return;
-    }
-    if (ArrayBuffer.isView(value) && isTransferableBuffer(value.buffer)) {
-      transferables.push(value.buffer);
-      return;
-    }
-    if (Array.isArray(value)) {
-      value.forEach(collectFromValue);
-    }
-  };
-
-  args.forEach(collectFromValue);
-  return transferables.length ? transferables : null;
+export interface WorkerProgress {
+  processed: number;
+  total: number;
+  percentage: number;
+  speed: number;
 }
-
-// Worker lifecycle states. 'active' is a synonym for 'busy' used in
-// some restart branches; both are accepted to avoid silently corrupting
-// the stats counters if older call sites still write 'active'.
-type WorkerStatus = 'idle' | 'busy' | 'active' | 'error';
 
 type WorkerWithMeta = Worker & {
-  id: string;
-  status: WorkerStatus;
+  status: 'starting' | 'initializing' | 'idle' | 'busy';
   lastUsed: number;
   taskId: string | null;
+  startupTimer?: ReturnType<typeof setTimeout>;
 };
 
-/**
- * Опции для Worker Pool
- * @typedef {Object} WorkerPoolOptions
- * @property {number} [workerCount=4] - Количество workers в pool
- * @property {number} [maxQueueSize=100] - Максимальный размер очереди задач
- * @property {boolean} [autoScale=true] - Автоматическое масштабирование pool
- * @property {number} [idleTimeout=60000] - Таймаут простоя worker (мс)
- */
+type Task = {
+  id: string;
+  method: string;
+  args: any[];
+  options: any;
+  transferList: ArrayBuffer[];
+  onProgress: ((_progress: WorkerProgress) => unknown) | null;
+  resolve: (_value: unknown) => void;
+  reject: (_error: Error) => void;
+  timer?: ReturnType<typeof setTimeout>;
+  settled: boolean;
+};
 
-/**
- * Статистика Worker Pool
- * @typedef {Object} WorkerPoolStats
- * @property {number} totalWorkers - Всего workers
- * @property {number} activeWorkers - Активные workers
- * @property {number} idleWorkers - Простаивающие workers
- * @property {number} queueSize - Размер очереди
- * @property {number} tasksCompleted - Завершенные задачи
- * @property {number} tasksFailed - Неудачные задачи
- */
+function workerError(reason: string, message: string): ConfigurationError {
+  return new ConfigurationError(message, { reason });
+}
 
-/**
- * Прогресс обработки задачи
- * @typedef {Object} TaskProgress
- * @property {number} processed - Обработано элементов
- * @property {number} total - Всего элементов
- * @property {number} percentage - Процент выполнения
- * @property {number} speed - Скорость обработки (элементов/сек)
- */
+function positiveInteger(name: string, value: number, allowZero = false): void {
+  if (!Number.isSafeInteger(value) || value < (allowZero ? 0 : 1) ||
+      (name.endsWith('Timeout') && value > 2147483647)) {
+    throw workerError('WORKER_INVALID_OPTIONS', `${name} must be a finite ${allowZero ? 'non-negative' : 'positive'} integer`);
+  }
+}
 
-/**
- * Worker Pool для параллельной обработки CSV
- */
+// Use a restricted structured-clone surface, including cyclic containers. In
+// particular, getters, custom instances and symbol properties cannot disappear
+// silently in transit. Buffers retain transfer ownership semantics.
+function clonePayload(value: any, seen = new Map<any, any>(), poolOptions = false): any {
+  if (typeof value === 'function' || typeof value === 'symbol') {
+    throw workerError('WORKER_NON_CLONEABLE', 'Worker arguments/options must be cloneable; callbacks belong in onProgress');
+  }
+  if (value === null || typeof value !== 'object') {
+    return value;
+  }
+  if (seen.has(value)) {
+    return seen.get(value);
+  }
+  if (value instanceof ArrayBuffer || ArrayBuffer.isView(value) ||
+      (typeof SharedArrayBuffer !== 'undefined' && value instanceof SharedArrayBuffer) ||
+      (typeof Blob !== 'undefined' && value instanceof Blob)) {
+    if (Reflect.ownKeys(value).some(key =>
+      !ArrayBuffer.isView(value) || typeof key !== 'string' || !/^\d+$/.test(key))) {
+      throw workerError('WORKER_NON_CLONEABLE', 'Worker buffers cannot contain custom properties');
+    }
+    return value;
+  }
+  if (!Array.isArray(value) && Object.getPrototypeOf(value) !== Object.prototype &&
+      Object.getPrototypeOf(value) !== null && Object.keys(value).length > 0) {
+    throw workerError('WORKER_NON_CLONEABLE', 'Worker arguments/options cannot contain custom properties on built-in objects');
+  }
+  if (value instanceof Date) {
+    return new Date(value.getTime());
+  }
+  if (value instanceof RegExp) {
+    return new RegExp(value.source, value.flags);
+  }
+  if (value instanceof Map || value instanceof Set) {
+    const copy = value instanceof Map ? new Map() : new Set();
+    seen.set(value, copy);
+    if (value instanceof Map) {
+      value.forEach((v, k) => (copy as Map<any, any>).set(clonePayload(k, seen), clonePayload(v, seen)));
+    } else {
+      value.forEach(v => (copy as Set<any>).add(clonePayload(v, seen)));
+    }
+    return copy;
+  }
+  const prototype = Object.getPrototypeOf(value);
+  if (!Array.isArray(value) && prototype !== Object.prototype && prototype !== null) {
+    throw workerError('WORKER_NON_CLONEABLE', 'Worker arguments/options must use plain cloneable objects');
+  }
+  const copy = Array.isArray(value) ? new Array(value.length) : Object.create(prototype);
+  seen.set(value, copy);
+  for (const key of Reflect.ownKeys(value)) {
+    const descriptor = Object.getOwnPropertyDescriptor(value, key)!;
+    if (Array.isArray(value) && key === 'length') {
+      continue;
+    }
+    if (!descriptor.enumerable || typeof key === 'symbol' || descriptor.get || descriptor.set) {
+      throw workerError('WORKER_NON_CLONEABLE', 'Worker arguments/options cannot contain hidden properties, accessors or symbol properties');
+    }
+    Object.defineProperty(copy, key, {
+      value: poolOptions && key === 'workerScript' && descriptor.value instanceof URL
+        ? descriptor.value.href : clonePayload(descriptor.value, seen),
+      enumerable: true, writable: true, configurable: true
+    });
+  }
+  return copy;
+}
+
+function collectTransferables(value: any, found = new Set<ArrayBuffer>(), seen = new Set<any>()): ArrayBuffer[] {
+  if (!value || typeof value !== 'object' || seen.has(value)) {
+    return [...found];
+  }
+  seen.add(value);
+  if (value instanceof ArrayBuffer) {
+    found.add(value);
+  } else if (ArrayBuffer.isView(value)) {
+    if (value.buffer instanceof ArrayBuffer) {
+      found.add(value.buffer);
+    }
+  } else if (value instanceof Map) {
+    value.forEach((v, k) => { collectTransferables(k, found, seen); collectTransferables(v, found, seen); });
+  } else if (value instanceof Set) {
+    value.forEach(v => collectTransferables(v, found, seen));
+  } else {
+    Object.keys(value).forEach(key => collectTransferables(value[key], found, seen));
+  }
+  return [...found];
+}
+
 export class WorkerPool {
   workerScript: string;
-  options: any;
-  workers: WorkerWithMeta[];
-  taskQueue: any[];
-  activeTasks: Map<any, any>;
-  stats: any;
-  /**
-   * Создает новый Worker Pool
-   * @param {string} workerScript - URL скрипта worker
-   * @param {WorkerPoolOptions} [options] - Опции pool
-   */
-  constructor(workerScript: string, options: Record<string, unknown> = {}) {
-    if (!WORKERS_SUPPORTED) {
-      throw new ValidationError('Web Workers не поддерживаются в этом браузере');
+  options: Required<Omit<WorkerPoolOptions, 'workerScript'>>;
+  workers: WorkerWithMeta[] = [];
+  taskQueue: Task[] = [];
+  activeTasks = new Map<string, Task>();
+  stats = { totalWorkers: 0, activeWorkers: 0, idleWorkers: 0, queueSize: 0, tasksCompleted: 0, tasksFailed: 0 };
+  private closedError: Error | null = null;
+  private nextTaskId = 0;
+  private idleTimer?: ReturnType<typeof setTimeout>;
+
+  constructor(workerScript: string, options: WorkerPoolOptions = {}) {
+    if (typeof Worker === 'undefined') {
+      throw workerError('WORKER_UNAVAILABLE', 'Web Workers are not available in this environment');
     }
-    
+    if (!options || typeof options !== 'object' || Array.isArray(options) || typeof workerScript !== 'string' || workerScript.trim() === '') {
+      throw workerError('WORKER_INVALID_OPTIONS', 'Supply a worker script URL and a worker options object');
+    }
     this.workerScript = workerScript;
     this.options = {
-      workerCount: 4,
-      maxQueueSize: 100,
-      autoScale: true,
-      idleTimeout: 60000,
+      workerCount: 4, maxWorkers: Math.max(options.workerCount ?? 4, 8), maxQueueSize: 100,
+      autoScale: true, idleTimeout: 60000, startupTimeout: 10000, taskTimeout: 30000,
+      cacheMaxEntries: 50, cacheMaxBytes: 16 * 1024 * 1024, cacheTtl: 300000,
       ...options
     };
-    
-    this.workers = [];
-    this.taskQueue = [];
-    this.activeTasks = new Map();
-    this.stats = {
-      totalWorkers: 0,
-      activeWorkers: 0,
-      idleWorkers: 0,
-      queueSize: 0,
-      tasksCompleted: 0,
-      tasksFailed: 0
-    };
-    
-    this.initializeWorkers();
-  }
-  
-  /**
-   * Инициализация workers
-   * @private
-   */
-  initializeWorkers() {
-    const { workerCount } = this.options;
-    
-    for (let i = 0; i < workerCount; i++) {
-      this.createWorker();
+    const optionNames = ['workerCount', 'maxWorkers', 'maxQueueSize', 'autoScale', 'idleTimeout', 'startupTimeout', 'taskTimeout', 'cacheMaxEntries', 'cacheMaxBytes', 'cacheTtl'];
+    for (const [name, value] of Object.entries(this.options)) {
+      if (!optionNames.includes(name)) {
+        throw workerError('WORKER_INVALID_OPTIONS', `Unsupported worker pool option ${name}`);
+      }
+      if (name === 'autoScale') {
+        if (typeof value !== 'boolean') {
+          throw workerError('WORKER_INVALID_OPTIONS', 'autoScale must be a boolean');
+        }
+      } else {
+        positiveInteger(name, value as number, name === 'cacheMaxEntries' || name === 'cacheMaxBytes');
+      }
     }
-    
+    if (this.options.maxWorkers < this.options.workerCount) {
+      throw workerError('WORKER_INVALID_OPTIONS', 'maxWorkers must be at least workerCount');
+    }
+    try {
+      for (let i = 0; i < this.options.workerCount; i++) {
+        this.createWorker();
+      }
+    } catch (error) {
+      this.close(error as Error);
+      throw error;
+    }
+  }
+
+  private createWorker(): void {
+    let worker: WorkerWithMeta;
+    try {
+      worker = new Worker(this.workerScript, { type: 'module' }) as WorkerWithMeta;
+    } catch (error) {
+      throw workerError('WORKER_STARTUP_ERROR', `Could not create worker: ${String(error)}`);
+    }
+    worker.status = 'starting';
+    worker.lastUsed = Date.now();
+    worker.taskId = null;
+    worker.onmessage = event => this.handleWorkerMessage(worker, event);
+    worker.onerror = event => {
+      event.preventDefault?.();
+      this.close(workerError('WORKER_ERROR', event.message || 'Worker crashed'));
+    };
+    worker.onmessageerror = () => this.close(workerError('WORKER_MESSAGE_ERROR', 'Could not deserialize a worker message'));
+    worker.startupTimer = setTimeout(() => this.close(workerError('WORKER_STARTUP_TIMEOUT', 'Worker did not become ready before startupTimeout')), this.options.startupTimeout);
+    this.workers.push(worker);
     this.updateStats();
   }
-  
-  /**
-   * Создает нового worker
-   * @private
-   */
-  createWorker() {
-    try {
-      const worker = new Worker(this.workerScript, { type: 'module' }) as WorkerWithMeta;
-      
-      worker.id = `worker-${this.workers.length}`;
-      worker.status = 'idle';
-      worker.lastUsed = Date.now();
-      worker.taskId = null;
-      
-      // Обработчики событий
-      worker.onmessage = (event) => this.handleWorkerMessage(worker, event);
-      worker.onerror = (error) => this.handleWorkerError(worker, error);
-      worker.onmessageerror = (error) => this.handleWorkerMessageError(worker, error);
-      
-      this.workers.push(worker);
-      this.stats.totalWorkers++;
-      this.stats.idleWorkers++;
-      
-      return worker;
-    } catch (error) {
-      const msg = error instanceof Error ? error.message : String(error);
-      throw new ConfigurationError(`Не удалось создать worker: ${msg}`);
-    }
-  }
 
-  /**
-   * Обработка сообщений от worker
-   * @private
-   */
-  handleWorkerMessage(worker: WorkerWithMeta, event: MessageEvent): void {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const data = event.data as { type: string } & Record<string, any>;
-
-    if (data.type === 'PROGRESS') {
-      this.handleProgress(worker, data);
-    } else if (data.type === 'RESULT') {
-      this.handleResult(worker, data);
-    } else if (data.type === 'ERROR') {
-      this.handleWorkerTaskError(worker, data);
-    }
-  }
-
-  /**
-   * Обработка прогресса задачи
-   * @private
-   */
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  handleProgress(worker: WorkerWithMeta, progressData: any): void {
-    const taskId = worker.taskId;
-    if (taskId && this.activeTasks.has(taskId)) {
-      const task = this.activeTasks.get(taskId);
-      if (task.onProgress) {
-        task.onProgress({
-          processed: progressData.processed,
-          total: progressData.total,
-          percentage: (progressData.processed / progressData.total) * 100,
-          speed: progressData.speed || 0
-        });
-      }
-    }
-  }
-  
-  /**
-   * Обработка результата задачи
-   * @private
-   */
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  handleResult(worker: WorkerWithMeta, resultData: any): void {
-    const taskId = worker.taskId;
-    if (taskId && this.activeTasks.has(taskId)) {
-      const task = this.activeTasks.get(taskId);
-      
-      // Освобождение worker
-      worker.status = 'idle';
-      worker.lastUsed = Date.now();
-      worker.taskId = null;
-      this.stats.activeWorkers--;
-      this.stats.idleWorkers++;
-      
-      // Завершение задачи
-      task.resolve(resultData.data);
-      this.activeTasks.delete(taskId);
-      this.stats.tasksCompleted++;
-      
-      // Обработка следующей задачи в очереди
-      this.processQueue();
-      this.updateStats();
-    }
-  }
-  
-  /**
-   * Обработка ошибки задачи
-   * @private
-   */
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  handleWorkerTaskError(worker: WorkerWithMeta, errorData: any): void {
-    const taskId = worker.taskId;
-    if (taskId && this.activeTasks.has(taskId)) {
-      const task = this.activeTasks.get(taskId);
-      
-      // Освобождение worker
-      worker.status = 'idle';
-      worker.lastUsed = Date.now();
-      worker.taskId = null;
-      this.stats.activeWorkers--;
-      this.stats.idleWorkers++;
-      
-      // Завершение с ошибкой
-      const workerError = new Error(errorData.message || 'Ошибка в worker');
-      if ((errorData as any).code) {
-        (workerError as any).code = (errorData as any).code;
-      }
-      if ((errorData as any).details) {
-        (workerError as any).details = (errorData as any).details;
-      }
-      task.reject(workerError);
-      this.activeTasks.delete(taskId);
-      this.stats.tasksFailed++;
-      
-      // Обработка следующей задачи
-      this.processQueue();
-      this.updateStats();
-    }
-  }
-  
-  /**
-   * Обработка ошибок worker
-   * @private
-   */
-  handleWorkerError(worker: WorkerWithMeta, error: ErrorEvent): void {
-    console.error(`Worker ${worker.id} error:`, error);
-    
-    // Перезапуск worker
-    this.restartWorker(worker);
-  }
-  
-  /**
-   * Обработка ошибок сообщений
-   * @private
-   */
-  handleWorkerMessageError(worker: WorkerWithMeta, error: MessageEvent): void {
-    console.error(`Worker ${worker.id} message error:`, error);
-  }
-  
-  /**
-   * Перезапуск worker
-   * @private
-   */
-  restartWorker(worker: WorkerWithMeta): void {
-    const index = this.workers.indexOf(worker);
-    if (index !== -1) {
-      // Завершение старого worker
-      worker.terminate();
-      
-      // Удаление из статистики
-      if (worker.status === 'active') {
-        this.stats.activeWorkers--;
-      } else {
-        this.stats.idleWorkers--;
-      }
-      this.stats.totalWorkers--;
-      
-      // Создание нового worker
-      const newWorker = this.createWorker();
-      this.workers[index] = newWorker;
-      
-      // Перезапуск задачи если была активна
-      if (worker.taskId && this.activeTasks.has(worker.taskId)) {
-        const task = this.activeTasks.get(worker.taskId);
-        this.executeTask(newWorker, task);
-      }
-    }
-  }
-  
-  /**
-   * Выполнение задачи на worker
-   * @private
-   */
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  executeTask(worker: WorkerWithMeta, task: any): void {
-    worker.status = 'active';
-    worker.lastUsed = Date.now();
-    worker.taskId = task.id;
-    
-    this.stats.idleWorkers--;
-    this.stats.activeWorkers++;
-    
-    // Отправка задачи в worker
-    const payload = {
-      type: 'EXECUTE',
-      taskId: task.id,
-      method: task.method,
-      args: task.args,
-      options: task.options
-    };
-
-    if (task.transferList && task.transferList.length) {
-      worker.postMessage(payload, task.transferList);
-    } else {
-      worker.postMessage(payload);
-    }
-  }
-  
-  /**
-   * Обработка очереди задач
-   * @private
-   */
-  processQueue() {
-    if (this.taskQueue.length === 0) {
+  private handleWorkerMessage(worker: WorkerWithMeta, event: MessageEvent): void {
+    if (this.closedError || !this.workers.includes(worker)) {
       return;
     }
-    
+    const data = event.data;
+    if (!data || typeof data.type !== 'string') {
+      this.close(workerError('WORKER_PROTOCOL_ERROR', 'Invalid worker response'));
+      return;
+    }
+    if (data.type === 'READY' && worker.status === 'starting') {
+      worker.status = 'initializing';
+      try {
+        worker.postMessage({ type: 'INIT', options: {
+          cacheMaxEntries: this.options.cacheMaxEntries, cacheMaxBytes: this.options.cacheMaxBytes, cacheTtl: this.options.cacheTtl
+        } });
+      } catch (error) {
+        this.close(workerError('WORKER_STARTUP_ERROR', `Could not initialize worker: ${String(error)}`));
+      }
+      return;
+    }
+    if (data.type === 'INITIALIZED' && worker.status === 'initializing') {
+      clearTimeout(worker.startupTimer);
+      worker.status = 'idle';
+      this.processQueue();
+      return;
+    }
+    if (data.type === 'ERROR' && !data.taskId) {
+      this.close(workerError('WORKER_STARTUP_ERROR', data.message || 'Worker initialization failed'));
+      return;
+    }
+    const task = worker.taskId ? this.activeTasks.get(worker.taskId) : undefined;
+    // Late or duplicate replies must not settle the next task on the same worker.
+    if (!task || data.taskId !== task.id) {
+      return;
+    }
+    if (data.type === 'PROGRESS') {
+      try {
+        const callbackResult = task.onProgress?.({
+          processed: data.processed, total: data.total,
+          percentage: data.total > 0 ? (data.processed / data.total) * 100 : 100,
+          speed: data.speed || 0
+        });
+        if (callbackResult && typeof (callbackResult as any).then === 'function') {
+          Promise.resolve(callbackResult).catch(() => {});
+          throw new Error('Async onProgress callbacks are not supported');
+        }
+      } catch (error) {
+        this.close(workerError('WORKER_PROGRESS_ERROR', `onProgress failed: ${String(error)}`));
+      }
+      return;
+    }
+    if (data.type === 'RESULT' || data.type === 'ERROR') {
+      worker.status = 'idle';
+      worker.taskId = null;
+      worker.lastUsed = Date.now();
+      if (data.type === 'RESULT') {
+        this.settle(task, null, data.data);
+      } else {
+        const error = new JTCSVError(data.message || 'Worker task failed', data.code || 'WORKER_TASK_ERROR', data.details || {});
+        error.name = data.name || 'WorkerTaskError';
+        this.settle(task, error);
+      }
+      this.processQueue();
+    } else {
+      this.close(workerError('WORKER_PROTOCOL_ERROR', `Unexpected worker response: ${data.type}`));
+    }
+  }
+
+  private settle(task: Task, error: Error | null, result?: unknown): void {
+    if (task.settled) {
+      return;
+    }
+    task.settled = true;
+    clearTimeout(task.timer);
+    this.activeTasks.delete(task.id);
+    if (error) {
+      this.stats.tasksFailed++;
+      task.reject(error);
+    } else {
+      this.stats.tasksCompleted++;
+      task.resolve(result);
+    }
+  }
+
+  private disposeWorker(worker: WorkerWithMeta): void {
+    clearTimeout(worker.startupTimer);
+    worker.onmessage = null;
+    worker.onerror = null;
+    worker.onmessageerror = null;
+    try {
+      worker.terminate();
+    } catch {
+      // Promise settlement must not depend on a host's terminate implementation.
+    }
+  }
+
+  private close(error: Error): void {
+    if (this.closedError) {
+      return;
+    }
+    this.closedError = error;
+    clearTimeout(this.idleTimer);
+    this.workers.forEach(worker => this.disposeWorker(worker));
+    this.workers = [];
+    const tasks = [...this.taskQueue, ...this.activeTasks.values()];
+    this.taskQueue = [];
+    tasks.forEach(task => this.settle(task, error));
+    this.activeTasks.clear();
+    this.updateStats();
+  }
+
+  private processQueue(): void {
+    if (this.closedError) {
+      return;
+    }
     while (this.taskQueue.length > 0) {
-      const idleWorker = this.workers.find(w => w.status === 'idle');
-      if (!idleWorker) {
-        if (this.options.autoScale && this.workers.length < this.options.maxQueueSize) {
-          this.createWorker();
-          continue;
+      const worker = this.workers.find(candidate => candidate.status === 'idle');
+      if (!worker) {
+        const starting = this.workers.filter(candidate => candidate.status === 'starting' || candidate.status === 'initializing').length;
+        if (this.options.autoScale && starting < this.taskQueue.length && this.workers.length < this.options.maxWorkers) {
+          try {
+            this.createWorker();
+          } catch (error) {
+            this.close(error as Error);
+          }
         }
         break;
       }
-      
-      const task = this.taskQueue.shift();
-      this.stats.queueSize--;
-      this.executeTask(idleWorker, task);
+      const task = this.taskQueue.shift()!;
+      worker.status = 'busy';
+      worker.taskId = task.id;
+      this.activeTasks.set(task.id, task);
+      try {
+        worker.postMessage({ type: 'EXECUTE', taskId: task.id, method: task.method, args: task.args, options: task.options }, task.transferList);
+      } catch (error) {
+        worker.status = 'idle';
+        worker.taskId = null;
+        this.settle(task, workerError('WORKER_POST_MESSAGE_ERROR', `Could not send worker task: ${String(error)}`));
+      }
     }
-    
     this.updateStats();
+    this.scheduleIdleCleanup();
   }
-  
-  /**
-   * Обновление статистики
-   * @private
-   */
-  updateStats() {
+
+  private scheduleIdleCleanup(): void {
+    clearTimeout(this.idleTimer);
+    if (this.closedError || this.workers.length <= 1 || this.taskQueue.length > 0) {
+      return;
+    }
+    const idle = this.workers.filter(worker => worker.status === 'idle');
+    if (idle.length === 0) return;
+    const deadline = Math.min(...idle.map(worker => worker.lastUsed + this.options.idleTimeout));
+    this.idleTimer = setTimeout(() => this.cleanupIdleWorkers(), Math.max(1, deadline - Date.now()));
+  }
+
+  private updateStats(): void {
+    this.stats.totalWorkers = this.workers.length;
+    this.stats.activeWorkers = this.workers.filter(worker => worker.status === 'busy').length;
+    this.stats.idleWorkers = this.workers.filter(worker => worker.status === 'idle').length;
     this.stats.queueSize = this.taskQueue.length;
   }
-  
-  /**
-   * Выполнение задачи через pool
-   * @param {string} method - Метод для вызова в worker
-   * @param {Array} args - Аргументы метода
-   * @param {Object} [options] - Опции задачи
-   * @param {Function} [onProgress] - Callback прогресса
-   * @returns {Promise<unknown>} Результат выполнения
-   */
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  async exec(method: string, args: any[] = [], options: any = {}, onProgress: ((_p: unknown) => void) | null = null): Promise<unknown> {
+
+  async exec(method: string, args: any[] = [], options: any = {}, onProgress: ((_progress: WorkerProgress) => void) | null = null): Promise<unknown> {
+    if (this.closedError) {
+      throw this.closedError;
+    }
+    if (!Array.isArray(args) || !options || typeof options !== 'object' ||
+        typeof method !== 'string' || (onProgress !== null && typeof onProgress !== 'function')) {
+      throw new ValidationError('Invalid worker task arguments');
+    }
+    let taskOptions: any;
+    let transfer: any;
+    let payload: any;
+    try {
+      ({ transfer, ...taskOptions } = clonePayload(options));
+      payload = clonePayload({ args, options: taskOptions });
+    } catch (error) {
+      if (error instanceof ConfigurationError) { throw error; }
+      throw workerError('WORKER_NON_CLONEABLE', `Could not snapshot worker arguments/options: ${String(error)}`);
+    }
+    const buffers = collectTransferables(payload);
+    const transferList = transfer === undefined ? buffers : transfer;
+    if (!Array.isArray(transferList) || transferList.some(buffer => !(buffer instanceof ArrayBuffer) || !buffers.includes(buffer)) ||
+        new Set(transferList).size !== transferList.length) {
+      throw workerError('WORKER_NON_CLONEABLE', 'transfer must contain unique ArrayBuffers present in the task payload');
+    }
+    if (this.taskQueue.length >= this.options.maxQueueSize) {
+      throw workerError('WORKER_QUEUE_FULL', 'Worker task queue is full');
+    }
     return new Promise((resolve, reject) => {
-      // Проверка размера очереди
-      if (this.taskQueue.length >= this.options.maxQueueSize) {
-        reject(new Error('Очередь задач переполнена'));
-        return;
-      }
-      
-      // Создание задачи
-      const taskId = `task-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
-      const { transfer, ...taskOptions } = options || {};
-      const transferList = transfer || collectTransferables(args);
-      const task = {
-        id: taskId,
-        method,
-        args,
-        options: taskOptions,
-        transferList,
-        onProgress,
-        resolve,
-        reject,
-        createdAt: Date.now()
+      const task: Task = {
+        id: `task-${++this.nextTaskId}`, method, args: payload.args, options: payload.options,
+        transferList, onProgress, resolve, reject, settled: false
       };
-      
-      // Добавление в очередь
+      task.timer = setTimeout(() => this.close(workerError('WORKER_TASK_TIMEOUT', 'Worker task exceeded taskTimeout (including queue wait)')), this.options.taskTimeout);
       this.taskQueue.push(task);
-      this.stats.queueSize++;
-      
-      // Запуск обработки очереди
       this.processQueue();
-      this.updateStats();
     });
   }
-  
-  /**
-   * Получение статистики pool
-   * @returns {WorkerPoolStats} Статистика
-   */
+
   getStats() {
     return { ...this.stats };
   }
-  
-  /**
-   * Очистка простаивающих workers
-   */
-  cleanupIdleWorkers() {
-    const now = Date.now();
-    const { idleTimeout } = this.options;
-    
-    for (let i = this.workers.length - 1; i >= 0; i--) {
-      const worker = this.workers[i];
-      if (worker.status === 'idle' && (now - worker.lastUsed) > idleTimeout) {
-        // Сохранение минимального количества workers
-        if (this.workers.length > 1) {
-          worker.terminate();
-          this.workers.splice(i, 1);
-          this.stats.totalWorkers--;
-          this.stats.idleWorkers--;
-        }
+
+  cleanupIdleWorkers(): void {
+    for (const worker of [...this.workers]) {
+      if (this.workers.length > 1 && worker.status === 'idle' && Date.now() - worker.lastUsed >= this.options.idleTimeout) {
+        this.disposeWorker(worker);
+        this.workers.splice(this.workers.indexOf(worker), 1);
       }
     }
+    this.updateStats();
+    this.scheduleIdleCleanup();
   }
-  
-  /**
-   * Завершение всех workers
-   */
-  terminate() {
-    this.workers.forEach(worker => {
-      worker.terminate();
-    });
-    
-    this.workers = [];
-    this.taskQueue = [];
-    this.activeTasks.clear();
-    
-    // Сброс статистики
-    this.stats = {
-      totalWorkers: 0,
-      activeWorkers: 0,
-      idleWorkers: 0,
-      queueSize: 0,
-      tasksCompleted: 0,
-      tasksFailed: 0
-    };
+
+  terminate(): void {
+    this.close(workerError('WORKER_TERMINATED', 'Worker pool was terminated'));
   }
 }
 
-/**
- * Создает Worker Pool для обработки CSV
- * @param {WorkerPoolOptions} [options] - Опции pool
- * @returns {WorkerPool} Worker Pool
- */
-export function createWorkerPool(options: any = {}): any {
-  // Используем встроенный worker скрипт
-  const baseUrl =
-    typeof document !== 'undefined'
-      ? document.baseURI
-      : (typeof self !== 'undefined' && (self as any).location
-          ? (self as any).location.href
-          : '');
-  const workerScript = new URL('./csv-parser.worker.js', baseUrl).href;
-  return new WorkerPool(workerScript, options);
+export function createWorkerPool(options: WorkerPoolOptions = {}): WorkerPool {
+  if (typeof Worker === 'undefined') {
+    throw workerError('WORKER_UNAVAILABLE', 'Web Workers are not available in this environment');
+  }
+  if (!options || typeof options !== 'object') {
+    throw workerError('WORKER_INVALID_OPTIONS', 'Worker pool options must be an object');
+  }
+  const { workerScript: configuredScript, ...poolOptions } = options;
+  if (configuredScript !== undefined &&
+      !((typeof configuredScript === 'string' && configuredScript.trim() !== '') || configuredScript instanceof URL)) {
+    throw new ConfigurationError('workerScript must be a non-empty URL string or URL');
+  }
+  let workerScript: string;
+  try {
+    workerScript = configuredScript !== undefined ? String(configuredScript) : new URL('./csv-parser.worker.js', DEFAULT_WORKER_BASE).href;
+  } catch {
+    throw workerError('WORKER_INVALID_OPTIONS', 'Supply workerScript when no browser base URL is available');
+  }
+  return new WorkerPool(workerScript, poolOptions);
 }
 
-/**
- * Парсит CSV с использованием Web Workers
- * @param {string|File} csvInput - CSV строка или File объект
- * @param {Object} [options] - Опции парсинга
- * @param {Function} [onProgress] - Callback прогресса
- * @returns {Promise<Array<Object>>} JSON данные
- */
 export async function parseCSVWithWorker(
   csvInput: string | File | ArrayBuffer | ArrayBufferView,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   options: any = {},
-  onProgress: ((_p: unknown) => void) | null = null,
+  onProgress: ((_progress: WorkerProgress) => void) | null = null,
 ): Promise<unknown> {
-  // Создание pool если нужно
-  const poolHolder = parseCSVWithWorker as any;
-  if (!poolHolder.pool) {
-    poolHolder.pool = createWorkerPool();
+  if (!options || typeof options !== 'object') {
+    throw workerError('WORKER_INVALID_OPTIONS', 'Worker options must be an object');
   }
-  
-  const pool = poolHolder.pool;
-  
-  // Подготовка CSV строки — payload may be a string, a typed-array
-  // view, or a raw ArrayBuffer; we transfer the underlying buffer to
-  // the worker where possible to avoid the structured-clone copy.
-  let csvPayload: string | File | ArrayBuffer | ArrayBufferView = csvInput;
-  let transfer: ArrayBuffer[] | null = null;
-
-  if (csvInput instanceof File) {
-    const buffer = await readFileAsArrayBuffer(csvInput);
-    csvPayload = new Uint8Array(buffer);
-    transfer = [buffer];
-  } else if (csvInput instanceof ArrayBuffer) {
+  const {
+    workerScript, workerCount = 1, maxWorkers, maxQueueSize, autoScale, idleTimeout, startupTimeout, taskTimeout,
+    cacheMaxEntries, cacheMaxBytes, cacheTtl, ...parseOptions
+  } = clonePayload(options, new Map(), true);
+  // Validate before allocating workers or reading/transferring the input.
+  clonePayload(parseOptions);
+  let csvPayload: string | ArrayBuffer | ArrayBufferView;
+  if (typeof File !== 'undefined' && csvInput instanceof File) {
+    csvPayload = await readFileAsArrayBuffer(csvInput);
+  } else if (typeof csvInput === 'string' || csvInput instanceof ArrayBuffer || ArrayBuffer.isView(csvInput)) {
     csvPayload = csvInput;
-    transfer = [csvInput];
-  } else if (ArrayBuffer.isView(csvInput as ArrayBufferView)) {
-    const view = csvInput as ArrayBufferView;
-    csvPayload = view;
-    if (view.buffer instanceof ArrayBuffer) {
-      transfer = [view.buffer];
-    }
-  } else if (typeof csvInput !== 'string') {
+  } else {
     throw new ValidationError('Input must be a CSV string, File, or ArrayBuffer');
   }
-
-  // ????????? ?????? ????? pool
-  const execOptions = transfer ? { transfer } : {};
-  return pool.exec('parseCSV', [csvPayload, options], execOptions, onProgress);
+  const poolOptions: WorkerPoolOptions = { workerScript, workerCount, maxWorkers, maxQueueSize, autoScale, idleTimeout, startupTimeout, taskTimeout, cacheMaxEntries, cacheMaxBytes, cacheTtl };
+  for (const key of Object.keys(poolOptions) as Array<keyof WorkerPoolOptions>) {
+    if (poolOptions[key] === undefined) { delete poolOptions[key]; }
+  }
+  const pool = createWorkerPool(poolOptions);
+  try {
+    return await pool.exec('parseCSV', [csvPayload, parseOptions], {}, onProgress);
+  } finally {
+    pool.terminate();
+  }
 }
 
-/**
- * Чтение файла как текст
- * @private
- */
 async function readFileAsArrayBuffer(file: File): Promise<ArrayBuffer> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
-    reader.onload = (event) =>
-      resolve((event.target as FileReader).result as ArrayBuffer);
-    reader.onerror = (error) => reject(error);
+    reader.onload = () => resolve(reader.result as ArrayBuffer);
+    reader.onerror = () => reject(new ValidationError('Could not read CSV file'));
+    reader.onabort = () => reject(new ValidationError('CSV file read was aborted'));
     reader.readAsArrayBuffer(file);
   });
 }
 
-// Экспорт для Node.js совместимости
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = {
-    WorkerPool,
-    createWorkerPool,
-    parseCSVWithWorker
-  };
+  module.exports = { WorkerPool, createWorkerPool, parseCSVWithWorker };
 }

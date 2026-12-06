@@ -1,5 +1,158 @@
 # Changelog
 
+## 6.0.0
+
+Release candidate prepared locally on 6 December 2026; not yet published.
+
+### Upgrade From 5.x
+
+- Review previously ignored options: unsupported combinations now throw
+  `ConfigurationError` instead of silently doing different work. Root async
+  batch, stream, browser and schema options have explicit support boundaries.
+- Updated return declarations match runtime values, including path-returning
+  saves and the synchronous Node CSV iterator. Recompile TypeScript consumers.
+- Prefer `jtcsv/import` / `jtcsv/import/stream` for checked preview diagnostics.
+  Their report `data` is a bounded preview, not the complete imported dataset.
+- Companion releases: React/Vue 2.0.0 and Excel 4.0.0 require core ^6.0.0.
+  Vue requires ^3.5.42; Excel uses exact jtcsv-exceljs 4.4.0, preserving Node
+  workbook/CSV/streaming APIs but not identity with a separate official ExcelJS.
+- Deprecated aliases remain available. No alias removal version is scheduled.
+
+### Added
+
+- Add typed headless `useCsvImport` to React/Vue adapters: bounded diagnostics/
+  preview, awaited progress/completion/error callbacks, cancellation/reset,
+  latest-operation isolation, external signals and StrictMode/scope cleanup.
+- Add actual Chromium/Firefox/WebKit gates, including native files, UI timers,
+  workers and mounted framework workflows, plus bounded generated load/memory/
+  cancellation-soak checks. Wire them into CI and explicit release commands.
+
+- Add `inspectCsvStream` from `jtcsv/import/stream` and the Node root: incremental
+  UTF-8 File/Blob, Web Stream and AsyncIterable inspection, bounded reads/preview,
+  awaited progress, AbortSignal and explicit source cleanup. It shares the sync
+  inspector's scanner and diagnostics; existing browser APIs retain their defaults.
+
+- Add `inspectCsv` from the universal `jtcsv/import` entry and Node root API:
+  bounded raw-cell preview, required effective columns, explicit header mapping,
+  stable structural diagnostics and physical-line locations. Invalid headers
+  never silently overwrite object keys; unsafe numeric identifiers remain strings.
+  This reports a bounded preview, not the full import or a File streaming parser.
+
+### Fixed
+
+- Recognize every SemVer prerelease identifier and require matching active `next`
+  state before beta publication; reject stable/beta command mismatches before
+  building. Do not pass an explicit publish tag while Changesets pre mode is active.
+- Keep 5.x deprecated aliases supported without warnings promising removal in
+  an already shipped major. Removal is unscheduled until separately announced.
+- Make the four embedded documentation examples execute against supported public
+  entrypoints, including actual Node worker execution, and include them in smoke tests.
+
+- Replace per-code-unit record/field concatenation with slice runs in the Node
+  standard CSV parser. Preserve dialect/quote precedence and physical diagnostics;
+  detach returned fields so retaining a small value does not pin an entire input.
+- Respect `useFastPath:false` and route escaped-quote/legacy iterator input to
+  the shared parser instead of the heuristic iterator engine that could corrupt
+  records or report false unclosed quotes on valid multiline values.
+
+- Preserve quoted CRLF/CR cell contents in Node batch/iterator parsing instead
+  of globally normalizing newlines before tokenization. Regression covers fast,
+  standard, strict and async paths; competitive fixtures now check that fidelity.
+
+- Guard framework inspection against stale results, pending callback cancellation
+  and synchronous reentry through producer cleanup or Vue flush-sync watchers.
+  Keep legacy upload/directive result shapes while suppressing obsolete results;
+  update directive bindings and support keyboard activation of React drop zones.
+
+- Store inspected CSV fields in flat bounded blocks instead of retaining a
+  concatenation node per character. Large `trim:false` previews now pass a
+  128 MiB heap regression, including twenty1 MiB fields in sync and incremental reports.
+
+- Bound caller schema-pattern compilation/matching to 25 ms and 4,096 code
+  units with fatal structured errors. Reject invalid row shapes and propagate
+  unexpected validation failures instead of counting them as successful rows.
+- Remove the nonexistent schema-validation worker path above 1,000 records;
+  preserve sequential sync/async semantics and export the declared `checkType`.
+- Replace quadratic quote/email patterns with linear logic; make regex auditing
+  AST-based and fail closed for unreviewed/changed/stale literals and dynamic guards.
+- Reject linked build inputs/artifacts and restore version synchronization during
+  build while keeping publish checks read-only. Respect npm9 prepare/ignore-scripts.
+
+- Apply Node CSV schema validation consistently to batch, iterator and streams
+  after normalization/renaming and before user transforms. Enforce required
+  missing fields and reject unsupported schema keywords explicitly.
+- Implement async chunk sizing/progress with validated options, awaited observers,
+  monotonic completion counts and no callback replay. Unsupported stream/file/lazy
+  controls now throw ConfigurationError instead of being silently ignored.
+- Implement encoded CSV conversion including UTF-16BE, BOM and explicit fallback.
+- Make CLI file output transactional per file using sibling staging and rename;
+  preserve existing results on errors and reject unsupported stream layouts/options.
+- Bound browser worker startup/tasks/queues/cache, settle outstanding promises on
+  failure/termination, and guarantee per-call cleanup. Preserve lazy progress errors.
+- Correct published path/save/TSV/NDJSON types and actual jtcsv-excel CJS declarations.
+- Upgrade codemod jscodeshift to 17.4.0 after isolated transform/CLI checks,
+  removing its obsolete glob/temp/rimraf dependency chain. The separately reviewed
+  Excel security backport removes the remaining inherited production advisories;
+  installed-package audits remain mandatory and fail closed.
+- Reject unsupported browser conversion options rather than dropping them. Preserve
+  browser defaults and explicitly document differences from Node and streams.
+
+### Release Assurance
+
+- Replace post-publish file-count/size tolerance with exact packed content hashes,
+  executable bits, bounded HTTPS downloads, tarball integrity and npm registry
+  signature verification. Reject unsafe paths, links, duplicate entries and
+  ambiguous PAX/GNU interpretation; provenance metadata is not claimed as a
+  cryptographically verified build attestation.
+- Replace historical release/security instructions with current boundaries,
+  stable/prerelease policies, source/artifact checks and explicit operator approval
+  for versioning, publication, deprecation or removal. No registry mutation occurs
+  during verification.
+
+- Add a paired parser-change benchmark with verified preserved/current artifact
+  fingerprints, identical output validation and raw timing/memory samples. Keep
+  historical-oracle and retained-backing-string regressions alongside speed work.
+
+- Replace unmatched compact/coercing performance comparisons with revision2:
+  deterministic plain/quoted-Unicode/wide-empty fixtures, identical timed object
+  projection, full result assertions/hashes and isolated child-process metrics.
+  Separate benchmark history and withdraw unreproducible old ranking claims.
+
+- Add local `jtcsv-exceljs` source security backport with MIT license, verified
+  official upstream integrity, explicit patchset and source/dependency hashes.
+  Replace Archiver/UUID and use patched temporary-file dependency; route the
+  adapter through a direct exact dependency, not an auto-installed official peer.
+- Extend installed-package verification to six actual tarballs, including raw
+  Excel streaming/ZIP64 and packed backport provenance checks. Initial complete
+  production audit passes with zero findings without overrides or audit exceptions.
+  The new engine still requires a separately authorized first publication.
+
+- Require isolated installed-tarball checks for all six public packages in CI,
+  prepublish and release scripts, including external NodeNext type consumers,
+  workers/CLI and actual companion integrations. Release audit fails closed.
+- Make declaration builds repeatable and measure transitive minified imports in
+  size budgets. Compact Node artifacts using limited safe local simplifications,
+  without unsafe transformations or identifier mangling.
+- Keep concurrent publish hooks from cleaning/rebuilding shared artifacts. Record
+  source/output fingerprints at build time and verify them before and after the
+  installed-package gate. Isolate mutable test fixtures across Jest processes.
+- Add Node 18.17/20/22/24 CI coverage; local Windows verification includes actual
+  Node18/24 full checks and focused Node20/22 runtime compatibility checks.
+
+### Compatibility Notes
+
+- Raise the Vue adapter's supported peer/development floor to Vue3.5.42 because
+  older matching server-renderer versions trigger GHSA-g2v6-rqmx-r4w6. The prior
+  3.3 floor is no longer a security-supported configuration; upgrade the host Vue.
+
+- Some previously accepted no-op options now reject; consult README runtime option
+  table before upgrading. In-memory browser helpers remain buffered, not bounded
+  streaming. Schema validation is a supported subset, not full JSON Schema.
+- The tested six-package production closure is audit-clean, but first publication
+  of the local Excel backport, dependency release order and package ownership still
+  require an explicit release decision. A passing audit is not proof of provenance
+  or absence of unknown vulnerabilities.
+
 ## 5.0.0
 
 ### Major Changes

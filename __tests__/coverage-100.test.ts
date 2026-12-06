@@ -1,6 +1,7 @@
 import { describe, test, expect, beforeEach, afterEach, jest } from '@jest/globals';
 import fs from 'fs';
 import path from 'path';
+import os from 'os';
 import {
   JtcsvError,
   ValidationError,
@@ -267,12 +268,15 @@ describe('csv-to-json edge branches', () => {
 });
 
 describe('json-save options branches', () => {
-  const outputPath = path.join(__dirname, 'options-null.json');
+  let directory: string;
+  let outputPath: string;
+  beforeEach(() => {
+    directory = fs.mkdtempSync(path.join(os.tmpdir(), 'jtcsv-null-options-'));
+    outputPath = path.join(directory, 'options-null.json');
+  });
 
   afterEach(() => {
-    if (fs.existsSync(outputPath)) {
-      fs.unlinkSync(outputPath);
-    }
+    fs.rmSync(directory, { recursive: true, force: true });
   });
 
   test('saveAsJson handles null options', async () => {

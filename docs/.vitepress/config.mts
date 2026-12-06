@@ -6,12 +6,11 @@ import { defineConfig } from 'vitepress';
 //   custom tokenize/processTerm + AND-combine, branded translations.
 // - The public deploy target is https://jtcsv.online (custom domain bound
 //   via docs/public/CNAME, which VitePress copies to the artifact root).
-//   Nothing is served until GitHub Pages is enabled on the repo and the
-//   DNS records are pointed at it — see docs/DEPLOY_SITE.md.
+//   GitHub Pages serves the artifact after a docs change reaches main.
 export default defineConfig({
   title: 'jtcsv',
   description:
-    'JSON ↔ CSV toolkit for Node.js and the browser. Streaming. Tree-shakable. 18 KB gz core. Zero deps.',
+    'CSV and JSON toolkit for Node.js and browsers: bounded import diagnostics, incremental streaming inspection and safe exports.',
   // Served from the apex of a dedicated domain, so the site sits at the
   // root. Static TypeDoc output is mounted under /api/ by the docs workflow.
   base: '/',
@@ -27,22 +26,20 @@ export default defineConfig({
     ['link', { rel: 'mask-icon', href: '/favicon.svg', color: '#0EA5A4' }],
     // OpenGraph
     ['meta', { property: 'og:type', content: 'website' }],
-    ['meta', { property: 'og:title', content: 'jtcsv — JSON ↔ CSV toolkit' }],
-    ['meta', { property: 'og:description', content: 'JSON ↔ CSV in Node and the browser. Streaming. Tree-shakable. ~18 KB gz core. Zero runtime deps in core.' }],
+    ['meta', { property: 'og:title', content: 'jtcsv — CSV/JSON with checked imports' }],
+    ['meta', { property: 'og:description', content: 'Bounded import diagnostics, incremental streaming inspection and safe spreadsheet exports for Node and browsers.' }],
     // PNG, not the SVG next to it: Slack, X and several other scrapers
-    // silently drop SVG previews. Served from raw.githubusercontent so the
-    // card resolves before jtcsv.online is live; switch to
-    // https://jtcsv.online/og-image.png once the site answers.
-    ['meta', { property: 'og:image', content: 'https://raw.githubusercontent.com/Linol-Hamelton/jtcsv/main/docs/public/og-image.png' }],
+    // silently drop SVG previews. The apex site is live and serves the card.
+    ['meta', { property: 'og:image', content: 'https://jtcsv.online/og-image.png' }],
     ['meta', { property: 'og:image:width', content: '1200' }],
     ['meta', { property: 'og:image:height', content: '630' }],
     ['meta', { property: 'og:url', content: 'https://jtcsv.online/' }],
     ['meta', { property: 'og:site_name', content: 'jtcsv' }],
     // Twitter
     ['meta', { name: 'twitter:card', content: 'summary_large_image' }],
-    ['meta', { name: 'twitter:title', content: 'jtcsv — JSON ↔ CSV toolkit' }],
-    ['meta', { name: 'twitter:description', content: 'JSON ↔ CSV in Node and the browser. ~18 KB gz core. Zero runtime deps in core.' }],
-    ['meta', { name: 'twitter:image', content: 'https://raw.githubusercontent.com/Linol-Hamelton/jtcsv/main/docs/public/og-image.png' }],
+    ['meta', { name: 'twitter:title', content: 'jtcsv — CSV/JSON with checked imports' }],
+    ['meta', { name: 'twitter:description', content: 'Bounded import diagnostics, incremental streaming inspection and safe spreadsheet exports for Node and browsers.' }],
+    ['meta', { name: 'twitter:image', content: 'https://jtcsv.online/og-image.png' }],
     // Theme color (PWA + Safari)
     ['meta', { name: 'theme-color', content: '#0EA5A4' }]
   ],
@@ -94,6 +91,7 @@ export default defineConfig({
 
     nav: [
       { text: 'Getting Started', link: '/GETTING_STARTED' },
+      { text: 'Checked Import', link: '/api/csv#inspectcsv-csv-options' },
       { text: 'API', link: '/API_DECISION_TREE' },
       { text: 'Recipes', link: '/recipes/' },
       { text: 'Migration', link: '/MIGRATION_PAPAPARSE' },
@@ -129,6 +127,8 @@ export default defineConfig({
         text: 'API Reference (Subpaths)',
         items: [
           { text: 'jtcsv/csv', link: '/api/csv' },
+          { text: 'jtcsv/import (checked preview)', link: '/api/csv#inspectcsv-csv-options' },
+          { text: 'jtcsv/import/stream', link: '/api/csv#inspectcsvstream-source-options' },
           { text: 'jtcsv/json', link: '/api/json' },
           { text: 'jtcsv/streams', link: '/api/streams' },
           { text: 'jtcsv/errors', link: '/api/errors' }

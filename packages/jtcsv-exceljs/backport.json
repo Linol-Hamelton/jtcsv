@@ -1,0 +1,44 @@
+{
+  "version": 1,
+  "upstreamCommit": "ac96f9a61e9799c7776bd940f05c4a51d7200209",
+  "patched": {
+    "lib/stream/xlsx/workbook-reader.js": {
+      "sha256": "df914f1d09b1d0cef7feed4ed98bcd9ba83c7f8db199a7a59ceffbc1afaddf64",
+      "upstream": "f7625f314ff39396989c91880b8565d22b448e7760fc9e5f61bc661b5c234077",
+      "reason": "Use modern unzipper native iteration, wait for metadata and close temporary sheet descriptors"
+    },
+    "lib/stream/xlsx/workbook-writer.js": {
+      "sha256": "1e8b27a787ecbeb291407ae19b55449884049873b13e0a7aa385e749bb16716d",
+      "upstream": "d255ad6d111cb1010c7c9b9aff01c1440ea7388202b7c242319c22dcf0fe60b3",
+      "reason": "Use ZIP-only yazl adapter and settle early stream/ZIP failures"
+    },
+    "lib/xlsx/xform/sheet/cf-ext/cf-rule-ext-xform.js": {
+      "sha256": "a2aa61a066df7821c6001779db8e16d119a429c4b618f2086ca0243265fe50d3",
+      "upstream": "1f1f7fe272767e124f6805f08b0bf3665f675c0712990e38d1f230148d36e9dd",
+      "reason": "Use Node crypto.randomUUID instead of obsolete uuid8"
+    },
+    "excel.js": {
+      "sha256": "8b6bfb4a149c5969955204b6538fc0e5dd174a45063a72e7a5d2d3fff43f3ee4",
+      "upstream": "6d333aaa3b9a95067a5e71902eaa63f5fe774ee3b24ad6e427f33f2f59b5c4f2",
+      "reason": "Declare the supported Node18 runtime; no stale ES5 bundle fallback"
+    },
+    "index.d.ts": {
+      "sha256": "874ae57b7edfe22a61ed9535dce0f8f8a427ad3b05f3fe992c87363a87f920b1",
+      "upstream": "d10d70b4fe21847c61cb0ab72b60162d2cc23ef64e5606822d110cce2dbc9dd8",
+      "reason": "Preserve workbook/stream declarations while explicitly typing supported ZIP compression controls"
+    }
+  },
+  "additions": {
+    "security/zip-archive.js": "605b19858b65f37fd4c8365c86ef583a408c1f76b0057a727a11aa7d03c7805a"
+  },
+  "dependencies": {
+    "dayjs": "1.11.23",
+    "fast-csv": "4.3.6",
+    "jszip": "3.10.1",
+    "readable-stream": "3.6.2",
+    "saxes": "5.0.1",
+    "tmp": "0.2.7",
+    "unzipper": "0.12.3",
+    "yazl": "3.3.1"
+  }
+}

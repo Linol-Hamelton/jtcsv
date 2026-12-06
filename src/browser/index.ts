@@ -23,23 +23,15 @@ import {
 } from './errors-browser';
 
 import type { JsonToCsvOptions, CsvToJsonOptions } from '../types';
+import type { WorkerPool, WorkerPoolOptions } from './workers/worker-pool';
 
 const { jsonToCsv, preprocessData, deepUnwrap } = jsonToCsvBrowser as any;
 const { csvToJson, csvToJsonIterator, autoDetectDelimiter } = csvToJsonBrowser as any;
 
 /**
- * Опции для ленивой инициализации Worker Pool
- */
-interface WorkerPoolOptions {
-  size?: number;
-  timeout?: number;
-  onError?: (error: Error) => void;
-}
-
-/**
  * Ленивая инициализация Worker Pool
  */
-async function createWorkerPoolLazy(options: any = {}): Promise<any> {
+async function createWorkerPoolLazy(options: WorkerPoolOptions = {}): Promise<WorkerPool> {
   const mod = await import('./workers/worker-pool');
   return mod.createWorkerPool(options);
 }
@@ -48,10 +40,13 @@ async function createWorkerPoolLazy(options: any = {}): Promise<any> {
  * Ленивый парсинг CSV с использованием Worker
  */
 async function parseCSVWithWorkerLazy(
-  csvInput: string | File,
-  options: CsvToJsonOptions = {},
+  csvInput: string | File | ArrayBuffer | ArrayBufferView,
+  options: CsvToJsonOptions & WorkerPoolOptions = {},
   onProgress?: (_progress: number) => void
 ): Promise<any[]> {
+  if (onProgress !== undefined && typeof onProgress !== 'function') {
+    throw new ConfigurationError('onProgress must be a synchronous function');
+  }
   const mod = await import('./workers/worker-pool');
   // Adapt the typed progress(number) signature to the worker pool's
   // generic onProgress(unknown) — the worker pool exposes the full
@@ -60,8 +55,8 @@ async function parseCSVWithWorkerLazy(
     ? (p: unknown) => {
         const pct = (p as { percentage?: number } | null)?.percentage;
         if (typeof pct === 'number') {
-onProgress(pct);
-}
+          return onProgress(pct);
+        }
       }
     : null;
   return (await mod.parseCSVWithWorker(csvInput, options, adaptedProgress)) as any[];
@@ -153,7 +148,7 @@ const jtcsv = {
   unparseAsync: jsonToCsvAsync,
   
   // Версия
-  version: '5.0.0'
+  version: '6.0.0'
 };
 
 // Экспорт для разных сред

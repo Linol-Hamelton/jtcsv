@@ -1,5 +1,5 @@
 # Recipe 07: Special characters and encoding
-Current version: 3.1.0
+Prepared for jtcsv 6.0 (check npm before installing)
 
 ## Goal
 Handle UTF-8 BOM, non-UTF8 input, and special characters safely.

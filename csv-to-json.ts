@@ -23,6 +23,7 @@ import FastPathEngine from './src/engines/fast-path-engine';
 import { normalizeCsvInput } from './src/utils/bom-utils';
 import { parseCsvLine } from './src/core/csv-tokenizer';
 import { createValueNormalizer } from './src/core/value-normalizer';
+import { createSchemaValidators, validateSchemaRow } from './src/utils/schema-validator';
 import { CsvToJsonOptions, AsyncCsvToJsonOptions, AnyObject, AnyArray } from './src/types';
 
 // Глобальный экземпляр кэша для авто-детектирования разделителя
@@ -40,7 +41,7 @@ function validateCsvInput(csv: string, options?: CsvToJsonOptions): boolean {
   }
   
   // Validate options
-  if (options && typeof options !== 'object') {
+  if (options && (typeof options !== 'object' || Array.isArray(options))) {
     throw new ConfigurationError('Options must be an object');
   }
   
@@ -57,6 +58,10 @@ function validateCsvInput(csv: string, options?: CsvToJsonOptions): boolean {
   if (options?.autoDetect !== undefined && typeof options.autoDetect !== 'boolean') {
     throw new ConfigurationError('autoDetect must be a boolean');
   }
+
+  if (options?.strict !== undefined && typeof options.strict !== 'boolean') {
+    throw new ConfigurationError('strict must be a boolean');
+  }
   
   // Validate candidates
   if (options?.candidates && !Array.isArray(options.candidates)) {
@@ -64,7 +69,7 @@ function validateCsvInput(csv: string, options?: CsvToJsonOptions): boolean {
   }
   
   // Validate maxRows
-  if (options?.maxRows !== undefined && (typeof options.maxRows !== 'number' || options.maxRows <= 0)) {
+  if (options?.maxRows !== undefined && (typeof options.maxRows !== 'number' || Number.isNaN(options.maxRows) || options.maxRows <= 0)) {
     throw new ConfigurationError('maxRows must be a positive number');
   }
   
@@ -112,10 +117,42 @@ function validateCsvInput(csv: string, options?: CsvToJsonOptions): boolean {
     throw new ConfigurationError('errorHandler must be a function');
   }
 
+  if (options?.schema !== undefined && options.schema !== null
+    && (typeof options.schema !== 'object' || Array.isArray(options.schema))) {
+    throw new ConfigurationError('schema must be an object');
+  }
+  if (options?.schema && options.repairRowShifts) {
+    throw new ConfigurationError('schema cannot be combined with repairRowShifts');
+  }
+  if (options?.transform !== undefined && typeof options.transform !== 'function') {
+    throw new ConfigurationError('transform must be a function');
+  }
+  if (options?.renameMap !== undefined && (!options.renameMap || typeof options.renameMap !== 'object'
+    || Array.isArray(options.renameMap) || Object.values(options.renameMap).some(value => typeof value !== 'string'))) {
+    throw new ConfigurationError('renameMap must be an object mapping headers to strings');
+  }
+  if (options?.preventCsvInjection === true) {
+    throw new ConfigurationError('preventCsvInjection is an export option and is not supported when parsing CSV');
+  }
+  for (const key of ['hasHeaders', 'trim', 'parseNumbers', 'parseBooleans', 'repairRowShifts', 'normalizeQuotes', 'warnExtraFields', 'rfc4180Compliant'] as const) {
+    if (options?.[key] !== undefined && typeof options[key] !== 'boolean') {
+      throw new ConfigurationError(`${key} must be a boolean`);
+    }
+  }
+  if (options?.fastPathMode === 'compact'
+    && (options.transform || options.hooks?.perRow || options.hooks?.transformHooks)) {
+    throw new ConfigurationError('compact mode does not support row transforms or transformHooks');
+  }
+
   // Validate hooks
   if (options?.hooks) {
     if (typeof options.hooks !== 'object') {
       throw new ConfigurationError('hooks must be an object');
+    }
+    for (const key of Object.keys(options.hooks)) {
+      if (!['beforeConvert', 'afterConvert', 'perRow', 'transformHooks', 'onError'].includes(key)) {
+        throw new ConfigurationError(`Unsupported hook: ${key}`);
+      }
     }
     
     if (options.hooks.beforeConvert && typeof options.hooks.beforeConvert !== 'function') {
@@ -290,7 +327,7 @@ function refineDelimiterFromHeaderLine(
 /* ------------------------------------------------------------------------- */
 
 /**
- * Makes a row's field count match the header count.
+ * Validates field counts in strict mode, otherwise matches the header count.
  *
  * Extra fields are dropped; missing ones are filled with `undefined`, which
  * keeps the key present on the row object while `JSON.stringify` omits it.
@@ -310,10 +347,23 @@ function reconcileFieldCount(
   values: any[],
   headerCount: number,
   lineNumber: number,
-  warnExtraFields: boolean
+  warnExtraFields: boolean,
+  strict: boolean = false,
+  rowContent?: string
 ): any[] {
   if (values.length === headerCount) {
     return values;
+  }
+  if (strict) {
+    throw new ParsingError(
+      'Field count mismatch',
+      lineNumber,
+      Math.min(values.length, headerCount) + 1,
+      rowContent?.substring(0, 100) ?? null,
+      `${headerCount} fields`,
+      `${values.length} fields`,
+      { hint: 'Every data row must have the same number of fields as the header or first headerless row.' }
+    );
   }
   if (values.length > headerCount) {
     if (warnExtraFields || process.env['NODE_ENV'] === 'development') {
@@ -329,6 +379,25 @@ function reconcileFieldCount(
   return padded;
 }
 
+function validateUniqueHeaders(headers: string[], lineNumber: number, headerContent: string): void {
+  const seen = new Set<string>();
+  for (let i = 0; i < headers.length; i++) {
+    const header = headers[i];
+    if (seen.has(header)) {
+      throw new ParsingError(
+        `Duplicate header name ${JSON.stringify(header)}`,
+        lineNumber,
+        i + 1,
+        headerContent.substring(0, 100),
+        'unique header names',
+        header,
+        { value: header, hint: 'Header names must be unique after trimming and applying renameMap.' }
+      );
+    }
+    seen.add(header);
+  }
+}
+
 /**
  * Assembles one row object from values already reconciled against `headers`.
  */
@@ -339,7 +408,13 @@ function buildRowObject(
 ): AnyObject {
   const row: AnyObject = {};
   for (let j = 0; j < headers.length; j++) {
-    row[headers[j]] = normalize(values[j]);
+    const header = headers[j];
+    const value = normalize(values[j]);
+    if (header === '__proto__') {
+      Object.defineProperty(row, header, { value, enumerable: true, configurable: true, writable: true });
+    } else {
+      row[header] = value;
+    }
   }
   return row;
 }
@@ -361,6 +436,7 @@ export function csvToJson(
       hasHeaders = true,
       renameMap = {},
       trim = true,
+      strict = false,
       parseNumbers = false,
       parseBooleans = false,
       warnExtraFields = false,
@@ -368,7 +444,7 @@ export function csvToJson(
       maxRows,
       useFastPath = true,
       fastPathMode = 'objects',
-      schema: _schema = null,
+      schema = null,
       transform,
       hooks,
     useCache = true,
@@ -394,8 +470,10 @@ export function csvToJson(
       ? hooks.transformHooks
       : null;
     const hooksContext = { options: opts };
+    const schemaValidators = schema ? createSchemaValidators(schema) : null;
 
-    let resolvedUseFastPath = useFastPath;
+    // Strict validation must see headers and fields before the engine loses them.
+    let resolvedUseFastPath = useFastPath && !strict && !schemaValidators && !hooks && !transform && !normalizeQuotes;
     if (onError !== 'throw' && resolvedUseFastPath) {
       resolvedUseFastPath = false;
     }
@@ -416,12 +494,13 @@ export function csvToJson(
     }
     
     // Handle empty CSV
-    if (!csv.trim()) {
+    if (!csv.trim() && !hooks) {
       return [];
     }
     
-    // Normalize CSV input (remove BOM, normalize line endings)
-    const normalizedCsv = normalizeCsvInput(csv);
+    // Record tokenizers handle CR/LF boundaries. Global newline replacement
+    // would also change quoted cell content before it reaches the tokenizer.
+    const normalizedCsv = normalizeCsvInput(csv, { normalizeLineEndings: false });
     
     const cacheToUse = cache instanceof DelimiterCache ? cache : globalDelimiterCache;
     // Determine delimiter
@@ -442,6 +521,9 @@ export function csvToJson(
     if (hooks?.beforeConvert) {
       processedCsv = hooks.beforeConvert(processedCsv, opts);
     }
+    if (typeof processedCsv !== 'string') {
+      throw new ConfigurationError('beforeConvert hooks must return a CSV string synchronously');
+    }
     if (!delimiterProvided && autoDetect) {
       const refined = refineDelimiterFromHeaderLine(processedCsv, finalDelimiter, candidates) || finalDelimiter;
       if (refined !== finalDelimiter && useCache && cacheToUse) {
@@ -461,6 +543,12 @@ export function csvToJson(
       if (transform) {
         result = transform(result);
       }
+      if (result && typeof result.then === 'function') {
+        throw new ConfigurationError('Row hooks and transform must return synchronously');
+      }
+      if (!result || typeof result !== 'object' || Array.isArray(result)) {
+        throw new ValidationError('Row hooks and transform must return an object');
+      }
       return result;
     };
 
@@ -473,6 +561,9 @@ export function csvToJson(
       }
       if (transformHooks) {
         result = transformHooks.applyAfterConvert(result, hooksContext) as AnyArray;
+      }
+      if (!Array.isArray(result)) {
+        throw new ConfigurationError('afterConvert hooks must return an array synchronously');
       }
       return result;
     };
@@ -573,7 +664,7 @@ export function csvToJson(
             if (Object.keys(renameMap).length > 0) {
               const renamed: AnyObject = {};
               for (const [key, value] of Object.entries(obj)) {
-                const newKey = renameMap[key] || key;
+                const newKey = Object.prototype.hasOwnProperty.call(renameMap, key) ? renameMap[key] || key : key;
                 renamed[newKey] = value;
               }
               obj = renamed;
@@ -618,7 +709,7 @@ export function csvToJson(
         const baseHeaders = hasHeaders
           ? (headerRow as AnyArray).map((header) => (trim ? String(header).trim() : String(header)))
           : (fastPathRows[0] as AnyArray).map((_, index) => `column${index + 1}`);
-        const finalHeaders = baseHeaders.map((header) => renameMap[header] || header);
+        const finalHeaders = baseHeaders.map((header) => Object.prototype.hasOwnProperty.call(renameMap, header) ? renameMap[header] || header : header);
         const dataRows = hasHeaders ? fastPathRows.slice(1) : fastPathRows;
         if (maxRows && dataRows.length > maxRows) {
           throw new LimitError(
@@ -679,19 +770,11 @@ export function csvToJson(
     }
     
     // Standard CSV parsing implementation
-    const lines = splitCsvRecords(processedCsv);
+    const lineNumbers: number[] = [];
+    const lines = splitCsvRecords(processedCsv, lineNumbers, rfc4180Compliant);
     
     if (lines.length === 0) {
       return [];
-    }
-    
-    // Apply row limit if specified
-    if (maxRows && lines.length > maxRows) {
-      throw new LimitError(
-        `CSV size exceeds maximum limit of ${maxRows} rows`,
-        maxRows,
-        lines.length
-      );
     }
     
     // Parse headers
@@ -700,12 +783,25 @@ export function csvToJson(
     
     if (hasHeaders) {
       const headerLine = lines[0];
-      headers = parseCsvLine(headerLine, finalDelimiter, trim, 1, { rfc4180Compliant });
+      headers = parseCsvLine(headerLine, finalDelimiter, trim, lineNumbers?.[0] ?? 1, { rfc4180Compliant });
       dataRows = lines.slice(1);
     } else {
       // Generate default headers (col0, col1, ...)
-      const firstRow = parseCsvLine(lines[0], finalDelimiter, trim, 1, { rfc4180Compliant });
+      const firstRow = parseCsvLine(lines[0], finalDelimiter, trim, lineNumbers?.[0] ?? 1, { rfc4180Compliant });
       headers = firstRow.map((_, index) => `column${index + 1}`);
+    }
+
+    const finalHeaders = headers.map(header => Object.prototype.hasOwnProperty.call(renameMap, header) ? renameMap[header] || header : header);
+    if (strict) {
+      validateUniqueHeaders(finalHeaders, lineNumbers?.[0] ?? 1, lines[0]);
+    }
+
+    if (maxRows && dataRows.length > maxRows) {
+      throw new LimitError(
+        `CSV size exceeds maximum limit of ${maxRows} rows`,
+        maxRows,
+        dataRows.length
+      );
     }
 
     if (Number.isFinite(memoryLimit) && dataRows.length > memoryLimit) {
@@ -727,37 +823,16 @@ export function csvToJson(
       );
     }
     
-    // Apply rename map to headers
-    const finalHeaders = headers.map(header => renameMap[header] || header);
-
-    if (fastPathMode === 'compact') {
-      const compactResult: AnyArray = [];
-      for (let i = 0; i < dataRows.length; i++) {
-        if (maxRows && compactResult.length >= maxRows) {
-          break;
-        }
-        const line = dataRows[i];
-        const lineNumber = hasHeaders ? i + 2 : i + 1;
-        const values = reconcileFieldCount(
-          parseCsvLine(line, finalDelimiter, trim, lineNumber, { rfc4180Compliant }),
-          finalHeaders.length,
-          lineNumber,
-          warnExtraFields
-        );
-        compactResult.push(values.map((value) => normalizeValue(value)));
-      }
-      return applyAfterConvertHooks(compactResult);
-    }
-    
     // Parse data rows
     const rawRows: AnyArray = [];
     const handleRowError = (error: Error, line: string, lineNumber: number): boolean => {
-      if (error instanceof LimitError) {
+      if (error instanceof LimitError || error instanceof ConfigurationError) {
         throw error;
       }
       if (errorHandler) {
         errorHandler(error, line, lineNumber);
       }
+      hooks?.onError?.(error, processedCsv, opts);
       if (onError === 'warn') {
         if (process.env['NODE_ENV'] !== 'test') {
           console.warn(`[jtcsv] Line ${lineNumber}: ${error.message}`);
@@ -772,16 +847,37 @@ export function csvToJson(
     
     for (let i = 0; i < dataRows.length; i++) {
       const line = dataRows[i];
-      const lineNumber = hasHeaders ? i + 2 : i + 1;
+      const lineNumber = lineNumbers?.[hasHeaders ? i + 1 : i] ?? (hasHeaders ? i + 2 : i + 1);
       try {
         const values = reconcileFieldCount(
           parseCsvLine(line, finalDelimiter, trim, lineNumber, { rfc4180Compliant }),
           finalHeaders.length,
           lineNumber,
-          warnExtraFields
+          warnExtraFields,
+          strict,
+          line
         );
+
+        if (fastPathMode === 'compact' && !schemaValidators) {
+          rawRows.push(values.map((value) => normalizeValue(value)));
+          continue;
+        }
         
-        const row: AnyObject = buildRowObject(values, finalHeaders, normalizeValue);
+        let row: AnyObject = buildRowObject(values, finalHeaders, normalizeValue);
+        if (normalizeQuotes && !repairRowShifts) {
+          row = normalizeRowQuotes(row, finalHeaders);
+        }
+        if (schemaValidators) {
+          validateSchemaRow(row, schemaValidators, lineNumber, line, finalHeaders);
+        }
+        if (fastPathMode === 'compact') {
+          rawRows.push(finalHeaders.map(header => row[header]));
+          continue;
+        }
+        if (!repairRowShifts) {
+          rawRows.push(applyPerRowHooks(row, rawRows.length));
+          continue;
+        }
         
         // Apply transform function if provided
         rawRows.push(row);
@@ -791,12 +887,18 @@ export function csvToJson(
         }
       }
     }
+
+    if (fastPathMode === 'compact') {
+      return applyAfterConvertHooks(rawRows);
+    }
     
     // Apply hooks if provided
     const repairedRows = repairRowShifts
       ? repairShiftedRows(rawRows, finalHeaders, { normalizeQuotes })
       : rawRows;
-    const normalizedRows = repairedRows.map((row, index) => applyPerRowHooks(row, index));
+    const normalizedRows = repairRowShifts
+      ? repairedRows.map((row, index) => applyPerRowHooks(row, index))
+      : repairedRows;
     return applyAfterConvertHooks(normalizedRows);
   }, 'PARSING_ERROR', { function: 'csvToJson' });
 }
@@ -818,39 +920,61 @@ export function csvToJson(
  * quoted field is an escaped quote, never a terminator. Quotes are kept in
  * place here; parseCsvLine still owns unescaping.
  */
-function splitCsvRecords(text: string): string[] {
+function splitCsvRecords(text: string, lineNumbers?: number[], rfc4180Compliant = true): string[] {
   const records: string[] = [];
-  let current = '';
+  let recordStart = 0;
   let inQuotes = false;
+  let lineNumber = 1;
+  let recordLineNumber = 1;
+
+  const endRecord = (recordEnd: number) => {
+    // Keep record contents as one slice instead of retaining a concatenation
+    // node for every code unit before the field tokenizer reads them again.
+    const record = text.slice(recordStart, recordEnd);
+    if (record.trim().length > 0) {
+      records.push(record);
+      lineNumbers?.push(recordLineNumber);
+    }
+  };
 
   for (let i = 0; i < text.length; i++) {
     const char = text[i];
 
+    if (!rfc4180Compliant && char === '\\' && i + 1 < text.length) {
+      i++;
+      if (text[i] === '\n' || (text[i] === '\r' && text[i + 1] !== '\n')) {
+        lineNumber++;
+      }
+      continue;
+    }
+
     if (char === '"') {
       if (inQuotes && text[i + 1] === '"') {
-        current += '""';
         i++;
         continue;
       }
       inQuotes = !inQuotes;
-      current += char;
       continue;
     }
 
     if (!inQuotes && (char === '\n' || char === '\r')) {
+      endRecord(i);
       if (char === '\r' && text[i + 1] === '\n') {
         i++;
       }
-      records.push(current);
-      current = '';
+      recordStart = i + 1;
+      lineNumber++;
+      recordLineNumber = lineNumber;
       continue;
     }
 
-    current += char;
+    if (char === '\n' || (char === '\r' && text[i + 1] !== '\n')) {
+      lineNumber++;
+    }
   }
 
-  records.push(current);
-  return records.filter(record => record.trim().length > 0);
+  endRecord(text.length);
+  return records;
 }
 
 function isEmptyValue(value: any): boolean {
@@ -928,6 +1052,18 @@ function looksLikeUserAgent(value: any): boolean {
 
 function isHexColor(value: any): boolean {
   return typeof value === 'string' && /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(value);
+}
+
+function trimOuterQuotes(value: string): string {
+  let start = 0;
+  let end = value.length;
+  while (start < end && value[start] === '"') {
+    start++;
+  }
+  while (end > start && value[end - 1] === '"') {
+    end--;
+  }
+  return value.slice(start, end);
 }
 
 function repairShiftedRows(
@@ -1021,8 +1157,8 @@ function repairShiftedRows(
           let uaHead = isEmptyValue(nextUserAgentHead) ? '' : String(nextUserAgentHead);
           let uaTail = isEmptyValue(nextUserAgentTail) ? '' : String(nextUserAgentTail);
           // Удаляем лишние кавычки из начала и конца каждой части
-          uaHead = uaHead.replace(/^"+|"+$/g, '');
-          uaTail = uaTail.replace(/^"+|"+$/g, '');
+          uaHead = trimOuterQuotes(uaHead);
+          uaTail = trimOuterQuotes(uaTail);
           const joiner = uaHead && uaTail ? (uaTail.startsWith(' ') ? '' : ',') : '';
           values[4] = uaHead + joiner + uaTail;
           values[5] = String(nextHex);
@@ -1065,10 +1201,7 @@ export async function csvToJsonAsync(
   options: AsyncCsvToJsonOptions = {}
 ): Promise<AnyArray> {
   return safeExecuteAsync(async () => {
-    const { useWorkers = false, workerCount, chunkSize: _chunkSize, onProgress: _onProgress, ...syncOptions } = options;
-    if (!useWorkers) {
-      return csvToJson(csv, syncOptions);
-    }
+    const { useWorkers = false, workerCount, chunkSize, onProgress, ...syncOptions } = options;
     // Static import: rollup bundles parallelize into the CJS output. Costs
     // ~3 KB gzipped even when `useWorkers: false`, but tree-shaking from
     // subpath consumers (jtcsv/csv) still keeps it out unless they import
@@ -1076,7 +1209,7 @@ export async function csvToJsonAsync(
     return parallelCsvToJson(
       csv,
       syncOptions as Record<string, unknown>,
-      { concurrency: workerCount ?? 0 },
+      { useWorkers, concurrency: workerCount === undefined ? 0 : workerCount, chunkSize, onProgress },
        
       (input, opts) => csvToJson(input, opts as any)
     );
@@ -1102,6 +1235,7 @@ export function* csvToJsonIterator(
     hasHeaders = true,
     renameMap = {},
     trim = true,
+    strict = false,
     parseNumbers = false,
     parseBooleans = false,
     warnExtraFields = false,
@@ -1109,6 +1243,7 @@ export function* csvToJsonIterator(
     maxRows,
     useFastPath = true,
     fastPathMode = 'objects',
+    schema,
     transform,
     hooks,
     useCache = true,
@@ -1134,20 +1269,29 @@ export function* csvToJsonIterator(
     ? hooks.transformHooks
     : null;
   const hooksContext = { options: opts };
+  const schemaValidators = schema ? createSchemaValidators(schema) : null;
+  if (hooks?.afterConvert || (transformHooks && transformHooks.getStats().afterConvert > 0)) {
+    // Whole-result hooks need the complete result, so opt into batch buffering.
+    yield* csvToJson(csv, { ...opts, fastPathMode: fastPathMode === 'compact' ? 'compact' : 'objects' });
+    return;
+  }
   
   // Handle empty CSV
-  if (!csv.trim()) {
+  if (!csv.trim() && !hooks) {
     return;
   }
   
   // Normalize CSV input
-  const normalizedCsv = normalizeCsvInput(csv);
+  const normalizedCsv = normalizeCsvInput(csv, { normalizeLineEndings: false });
   let processedCsv = normalizedCsv;
   if (transformHooks) {
     processedCsv = transformHooks.applyBeforeConvert(processedCsv, hooksContext);
   }
   if (hooks?.beforeConvert) {
     processedCsv = hooks.beforeConvert(processedCsv, opts);
+  }
+  if (typeof processedCsv !== 'string') {
+    throw new ConfigurationError('beforeConvert hooks must return a CSV string synchronously');
   }
   
   // Determine delimiter
@@ -1180,18 +1324,25 @@ export function* csvToJsonIterator(
     if (transform) {
       result = transform(result);
     }
+    if (result && typeof result.then === 'function') {
+      throw new ConfigurationError('Row hooks and transform must return synchronously');
+    }
+    if (!result || typeof result !== 'object' || Array.isArray(result)) {
+      throw new ValidationError('Row hooks and transform must return an object');
+    }
     return result;
   };
 
   const normalizeValue = createValueNormalizer(trim, parseNumbers, parseBooleans);
   
   const handleRowError = (error: Error, line: string, lineNumber: number): boolean => {
-    if (error instanceof LimitError) {
+    if (error instanceof LimitError || error instanceof ConfigurationError) {
       throw error;
     }
     if (errorHandler) {
       errorHandler(error, line, lineNumber);
     }
+    hooks?.onError?.(error, processedCsv, opts);
     if (onError === 'warn') {
       if (process.env['NODE_ENV'] !== 'test') {
         console.warn(`[jtcsv] Line ${lineNumber}: ${error.message}`);
@@ -1219,11 +1370,10 @@ export function* csvToJsonIterator(
   const shouldWarnLargeMemory = memoryWarningThreshold && process.env['NODE_ENV'] !== 'test';
   let warnedLargeMemory = false;
 
-  if (globalFastPathEngine && typeof (globalFastPathEngine as any).iterateRows === 'function') {
+  if (useFastPath && rfc4180Compliant && !normalizeQuotes && !strict && !schemaValidators && !hooks && !transform && onError === 'throw'
+    && !processedCsv.includes('""')
+    && globalFastPathEngine && typeof (globalFastPathEngine as any).iterateRows === 'function') {
     const iterateOptions: any = { delimiter: finalDelimiter };
-    if (!useFastPath) {
-      iterateOptions.forceEngine = 'STANDARD';
-    }
 
     const rowIterator = (globalFastPathEngine as any).iterateRows(processedCsv, iterateOptions);
     let headers: string[] = [];
@@ -1241,12 +1391,12 @@ export function* csvToJsonIterator(
           if (hasHeaders) {
             headers = row.map((header) => (trim ? String(header).trim() : String(header)));
             headersProcessed = true;
-            finalHeaders = headers.map((header) => renameMap[header] || header);
+            finalHeaders = headers.map((header) => Object.prototype.hasOwnProperty.call(renameMap, header) ? renameMap[header] || header : header);
             continue;
           } else {
             headers = row.map((_, index) => `column${index + 1}`);
             headersProcessed = true;
-            finalHeaders = headers.map((header) => renameMap[header] || header);
+            finalHeaders = headers.map((header) => Object.prototype.hasOwnProperty.call(renameMap, header) ? renameMap[header] || header : header);
           }
         }
 
@@ -1338,7 +1488,8 @@ export function* csvToJsonIterator(
   }
 
   // Split into lines
-  const lines = splitCsvRecords(processedCsv);
+  const lineNumbers: number[] = [];
+  const lines = splitCsvRecords(processedCsv, lineNumbers, rfc4180Compliant);
   
   if (lines.length === 0) {
     return;
@@ -1350,16 +1501,19 @@ export function* csvToJsonIterator(
   
   if (hasHeaders) {
     const headerLine = lines[0];
-    headers = parseCsvLine(headerLine, finalDelimiter, trim, 1, { rfc4180Compliant });
+    headers = parseCsvLine(headerLine, finalDelimiter, trim, lineNumbers?.[0] ?? 1, { rfc4180Compliant });
     dataRows = lines.slice(1);
   } else {
     // Generate default headers
-    const firstRow = parseCsvLine(lines[0], finalDelimiter, trim, 1, { rfc4180Compliant });
+    const firstRow = parseCsvLine(lines[0], finalDelimiter, trim, lineNumbers?.[0] ?? 1, { rfc4180Compliant });
     headers = firstRow.map((_, index) => `column${index + 1}`);
   }
   
   // Apply rename map to headers
-  const finalHeaders = headers.map(header => renameMap[header] || header);
+  const finalHeaders = headers.map(header => Object.prototype.hasOwnProperty.call(renameMap, header) ? renameMap[header] || header : header);
+  if (strict) {
+    validateUniqueHeaders(finalHeaders, lineNumbers?.[0] ?? 1, lines[0]);
+  }
   
   // Yield rows one by one
   // rowCount уже объявлен выше
@@ -1367,21 +1521,21 @@ export function* csvToJsonIterator(
 
   for (let i = 0; i < dataRows.length; i++) {
     // Check maxRows limit
-    if (maxRows && rowCount >= maxRows) {
+    if (maxRows && i >= maxRows) {
       throw new LimitError(
         `CSV size exceeds maximum limit of ${maxRows} rows`,
         maxRows,
-        rowCount + 1
+        i + 1
       );
     }
 
     const line = dataRows[i];
-    const lineNumber = hasHeaders ? i + 2 : i + 1;
-    if (Number.isFinite(memoryLimit) && rowCount + 1 > memoryLimit) {
+    const lineNumber = lineNumbers?.[hasHeaders ? i + 1 : i] ?? (hasHeaders ? i + 2 : i + 1);
+    if (Number.isFinite(memoryLimit) && i + 1 > memoryLimit) {
       throw new LimitError(
         `CSV size exceeds memory safety limit of ${memoryLimit} rows`,
         memoryLimit,
-        rowCount + 1
+        i + 1
       );
     }
     if (!warnedLargeMemory && shouldWarnLargeMemory && rowCount + 1 > memoryWarningThreshold) {
@@ -1398,16 +1552,29 @@ export function* csvToJsonIterator(
         parseCsvLine(line, finalDelimiter, trim, lineNumber, { rfc4180Compliant }),
         finalHeaders.length,
         lineNumber,
-        warnExtraFields
+        warnExtraFields,
+        strict,
+        line
       );
       
-      if (fastPathMode === 'compact') {
+      if (fastPathMode === 'compact' && !schemaValidators) {
         yield values.map((value) => normalizeValue(value));
         rowCount++;
         continue;
       }
 
-      const row: AnyObject = buildRowObject(values, finalHeaders, normalizeValue);
+      let row: AnyObject = buildRowObject(values, finalHeaders, normalizeValue);
+      if (schemaValidators) {
+        if (normalizeQuotes) {
+          row = normalizeRowQuotes(row, finalHeaders);
+        }
+        validateSchemaRow(row, schemaValidators, lineNumber, line, finalHeaders);
+      }
+      if (fastPathMode === 'compact') {
+        yield finalHeaders.map(header => row[header]);
+        rowCount++;
+        continue;
+      }
 
       if (repairRowShifts) {
         if (!pendingRow) {
@@ -1429,7 +1596,7 @@ export function* csvToJsonIterator(
         rowCount++;
         pendingRow = repairedRows[1] as AnyObject;
       } else {
-        const normalizedRow = normalizeQuotes ? normalizeRowQuotes(row, finalHeaders) : row;
+        const normalizedRow = normalizeQuotes && !schemaValidators ? normalizeRowQuotes(row, finalHeaders) : row;
         assertRowLimit();
         yield applyPerRowHooks(normalizedRow, rowCount);
         rowCount++;

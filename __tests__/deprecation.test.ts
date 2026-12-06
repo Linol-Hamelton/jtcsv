@@ -50,7 +50,8 @@ describe('deprecate() helper', () => {
     expect(warnings[0].code).toBe('JTCSV_DEP_OLDNAME1');
     expect(warnings[0].message).toContain('oldName1');
     expect(warnings[0].message).toContain('newName1');
-    expect(warnings[0].message).toMatch(/5\.0/);
+    expect(warnings[0].message).toContain('Removal is not scheduled');
+    expect(warnings[0].message).not.toContain('jtcsv 5.0');
   });
 
   test('subsequent calls do NOT emit additional warnings', () => {
@@ -154,6 +155,6 @@ describe('Integration: warning fires through public barrel', () => {
     const matches = warnings.filter((w) => w.code === 'JTCSV_DEP_CSVTOJSONSTREAM');
     expect(matches).toHaveLength(1);
     expect(matches[0].message).toMatch(/Use createCsvToJsonStream\(\) instead/);
-    expect(matches[0].message).toMatch(/jtcsv 5\.0/);
+    expect(matches[0].message).toContain('Removal is not scheduled');
   });
 });

@@ -22,10 +22,10 @@ export {
   createJsonCollectorStream,
 } from '../stream-csv-to-json';
 
-// Deprecated aliases — runtime-warn once, removed in jtcsv 5.0.
-/** @deprecated Use `createCsvToJsonStream()` instead. Removed in jtcsv 5.0. */
+// Deprecated aliases remain supported until a separately announced major.
+/** @deprecated Use `createCsvToJsonStream()` instead. */
 export const csvToJsonStream = deprecate(_createCsvToJsonStream, 'csvToJsonStream', 'createCsvToJsonStream');
-/** @deprecated Use `createCsvFileToJsonStream()` instead. Removed in jtcsv 5.0. */
+/** @deprecated Use `createCsvFileToJsonStream()` instead. */
 export const csvFileToJsonStream = deprecate(
   _createCsvFileToJsonStream,
   'csvFileToJsonStream',

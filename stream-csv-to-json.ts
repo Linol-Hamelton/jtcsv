@@ -18,12 +18,12 @@ import {
 
 import { Transform, Readable, Writable, TransformCallback } from 'stream';
 import { pipeline } from 'stream/promises';
+import { StringDecoder } from 'string_decoder';
 import { CsvToJsonStreamOptions, AnyObject, AnyArray } from './src/types';
 
 // Import schema validator from utils
-import { createSchemaValidators } from './src/utils/schema-validator';
+import { createSchemaValidators, validateSchemaRow } from './src/utils/schema-validator';
 import { createBomStripStream } from './src/utils/bom-utils';
-import { parallelCsvToJson } from './src/workers/parallelize';
 import { parseCsvLine } from './src/core/csv-tokenizer';
 import { createValueNormalizer } from './src/core/value-normalizer';
 
@@ -51,21 +51,30 @@ import { createValueNormalizer } from './src/core/value-normalizer';
  * chunk, and the halves failed to parse. A newline ends a record only outside
  * quotes; a doubled quote inside one is an escaped quote, not a terminator.
  */
-function takeCompleteRecords(buffer: string): { records: string[]; rest: string } {
+function takeCompleteRecords(buffer: string, rfc4180Compliant: boolean, final = false): { records: string[]; rest: string } {
   const records: string[] = [];
   let inQuotes = false;
   let start = 0;
 
   for (let i = 0; i < buffer.length; i++) {
     const char = buffer[i];
-    if (char === String.fromCharCode(34)) {
+    if (!rfc4180Compliant && char === '\\') {
+      i++;
+    } else if (char === String.fromCharCode(34)) {
       if (inQuotes && buffer[i + 1] === String.fromCharCode(34)) {
         i++;
         continue;
       }
       inQuotes = !inQuotes;
-    } else if (!inQuotes && char === String.fromCharCode(10)) {
+    } else if (!inQuotes && (char === '\n' || char === '\r')) {
+      // Wait for the next chunk before deciding whether a trailing CR is CRLF.
+      if (!final && char === '\r' && i + 1 === buffer.length) {
+        break;
+      }
       records.push(buffer.slice(start, i));
+      if (char === '\r' && buffer[i + 1] === '\n') {
+        i++;
+      }
       start = i + 1;
     }
   }
@@ -75,6 +84,9 @@ function takeCompleteRecords(buffer: string): { records: string[]; rest: string 
 
 export function createCsvToJsonStream(options: CsvToJsonStreamOptions = {}): Transform {
   return safeExecuteSync(() => {
+    if (!options || typeof options !== 'object' || Array.isArray(options)) {
+      throw new ConfigurationError('Options must be an object');
+    }
     const {
       delimiter,
       autoDetect = true,
@@ -82,6 +94,7 @@ export function createCsvToJsonStream(options: CsvToJsonStreamOptions = {}): Tra
       hasHeaders = true,
       renameMap = {},
       trim = true,
+      strict = false,
       rfc4180Compliant = true,
       parseNumbers = false,
       parseBooleans = false,
@@ -92,6 +105,7 @@ export function createCsvToJsonStream(options: CsvToJsonStreamOptions = {}): Tra
       fastPathMode: _fastPathMode = 'objects',
       onError = 'throw',
       errorHandler,
+      hooks,
       // Off by default since 4.0. It re-joined rows that the old newline split
       // tore apart mid-quote; records stay whole now, so the merge heuristic
       // only fires on correct data and corrupts it.
@@ -114,12 +128,16 @@ export function createCsvToJsonStream(options: CsvToJsonStreamOptions = {}): Tra
     if (typeof hasHeaders !== 'boolean') {
       throw new ConfigurationError('hasHeaders must be a boolean');
     }
+
+    if (typeof strict !== 'boolean') {
+      throw new ConfigurationError('strict must be a boolean');
+    }
     
     if (renameMap && typeof renameMap !== 'object') {
       throw new ConfigurationError('renameMap must be an object');
     }
     
-    if (maxRows !== Infinity && (typeof maxRows !== 'number' || maxRows <= 0)) {
+    if (maxRows !== Infinity && (typeof maxRows !== 'number' || Number.isNaN(maxRows) || maxRows <= 0)) {
       throw new ConfigurationError('maxRows must be a positive number or Infinity');
     }
 
@@ -127,8 +145,48 @@ export function createCsvToJsonStream(options: CsvToJsonStreamOptions = {}): Tra
       throw new ConfigurationError('transform must be a function');
     }
 
-    if (schema && typeof schema !== 'object') {
+    if (schema !== undefined && schema !== null && (typeof schema !== 'object' || Array.isArray(schema))) {
       throw new ConfigurationError('schema must be an object');
+    }
+    if (schema && repairRowShifts) {
+      throw new ConfigurationError('schema cannot be combined with repairRowShifts');
+    }
+    if (hooks !== undefined) {
+      if (!hooks || typeof hooks !== 'object' || Array.isArray(hooks)) {
+        throw new ConfigurationError('hooks must be an object');
+      }
+      for (const key of Object.keys(hooks) as Array<keyof NonNullable<CsvToJsonStreamOptions['hooks']>>) {
+        if (!['perRow', 'onError'].includes(key)) {
+          throw new ConfigurationError(`Streaming CSV does not support hooks.${key}`);
+        }
+        if (typeof hooks[key] !== 'function') {
+          throw new ConfigurationError(`hooks.${key} must be a function`);
+        }
+      }
+    }
+    if (options.fastPathMode !== undefined && options.fastPathMode !== 'objects') {
+      throw new ConfigurationError('Streaming CSV only supports fastPathMode: "objects"');
+    }
+    if (options.cache !== undefined || options.useCache === true) {
+      throw new ConfigurationError('Streaming CSV does not support delimiter caching');
+    }
+    if (options.memoryLimit !== undefined || options.memoryWarningThreshold !== undefined) {
+      throw new ConfigurationError('Streaming CSV does not support in-memory row limits; use maxRows');
+    }
+    if (options.preventCsvInjection === true) {
+      throw new ConfigurationError('preventCsvInjection is an export option and is not supported when parsing CSV');
+    }
+    if (options.warnExtraFields === true) {
+      throw new ConfigurationError('Streaming CSV rejects extra fields; warnExtraFields is not supported');
+    }
+    for (const key of ['autoDetect', 'trim', 'parseNumbers', 'parseBooleans', 'repairRowShifts', 'normalizeQuotes', 'useFastPath', 'useCache', 'rfc4180Compliant'] as const) {
+      if (options[key] !== undefined && typeof options[key] !== 'boolean') {
+        throw new ConfigurationError(`${key} must be a boolean`);
+      }
+    }
+    if (!Array.isArray(candidates) || !candidates.length
+      || candidates.some(candidate => typeof candidate !== 'string' || candidate.length !== 1)) {
+      throw new ConfigurationError('candidates must be an array of single character strings');
     }
 
     if (onError !== undefined && !['skip', 'warn', 'throw'].includes(onError)) {
@@ -144,11 +202,15 @@ export function createCsvToJsonStream(options: CsvToJsonStreamOptions = {}): Tra
     const schemaValidators = schema ? createSchemaValidators(schema) : null;
     
     let buffer = '';
+    const decoder = new StringDecoder('utf8');
+    let firstChunk = true;
     let headers: string[] = [];
     let finalHeaders: string[] = [];
     let headersProcessed = false;
     let rowCount = 0;
+    let dataRowCount = 0;
     let inputLineNumber = 0;
+    let nextLineNumber = 1;
     let finalDelimiter = delimiter;
     let pendingRow: AnyObject | null = null;
     let pendingRowLineNumber: number | null = null;
@@ -307,7 +369,18 @@ export function createCsvToJsonStream(options: CsvToJsonStreamOptions = {}): Tra
 
     const finalizeHeaders = (nextHeaders: string[]) => {
       headers = nextHeaders;
-      finalHeaders = headers.map((header) => renameMap[header] || header);
+      finalHeaders = headers.map((header) => Object.prototype.hasOwnProperty.call(renameMap, header) ? renameMap[header] || header : header);
+      if (strict) {
+        const seen = new Set<string>();
+        for (let i = 0; i < finalHeaders.length; i++) {
+            const header = finalHeaders[i];
+            if (seen.has(header)) {
+              throw new ParsingError(`Duplicate header "${header}"`, inputLineNumber, i + 1,
+                nextHeaders.join(finalDelimiter), 'unique header names', header);
+          }
+          seen.add(header);
+        }
+      }
       headersProcessed = true;
     };
 
@@ -329,16 +402,16 @@ export function createCsvToJsonStream(options: CsvToJsonStreamOptions = {}): Tra
         outputRow = normalizeRowQuotes(outputRow, finalHeaders);
       }
 
-      if (schemaValidators && Object.keys(schemaValidators).length > 0) {
-        for (const [field, validator] of Object.entries(schemaValidators)) {
-          const typedValidator = validator as any;
-          const value = outputRow[field];
-          if (typeof typedValidator.validate === 'function' && !typedValidator.validate(value)) {
-            throw new ValidationError(`Invalid value for field "${field}"`);
-          }
-          if (typeof typedValidator.format === 'function') {
-            outputRow[field] = typedValidator.format(value);
-          }
+      if (schemaValidators) {
+        validateSchemaRow(outputRow, schemaValidators, lineNumber, line, finalHeaders);
+      }
+      if (hooks?.perRow) {
+        outputRow = hooks.perRow(outputRow, rowCount, { options });
+        if (outputRow && typeof outputRow.then === 'function') {
+          throw new ConfigurationError('hooks.perRow must return synchronously');
+        }
+        if (!outputRow || typeof outputRow !== 'object' || Array.isArray(outputRow)) {
+          throw new ValidationError('hooks.perRow must return an object');
         }
       }
 
@@ -349,7 +422,10 @@ export function createCsvToJsonStream(options: CsvToJsonStreamOptions = {}): Tra
         } catch (error: any) {
           throw new ValidationError(`Transform function error: ${error.message}`);
         }
-        if (!transformed || typeof transformed !== 'object') {
+        if (transformed && typeof transformed.then === 'function') {
+          throw new ConfigurationError('transform must return synchronously');
+        }
+        if (!transformed || typeof transformed !== 'object' || Array.isArray(transformed)) {
           throw new ValidationError('Transform function must return an object');
         }
         stream.push(transformed);
@@ -360,12 +436,13 @@ export function createCsvToJsonStream(options: CsvToJsonStreamOptions = {}): Tra
     };
 
     const handleRowError = (error: Error, line: string, lineNumber: number): boolean => {
-      if (error instanceof LimitError) {
+      if (error instanceof LimitError || error instanceof ConfigurationError) {
         throw error;
       }
       if (errorHandler) {
         errorHandler(error, line, lineNumber);
       }
+      hooks?.onError?.(error, line, options);
       if (onError === 'warn') {
         if (process.env['NODE_ENV'] !== 'test') {
           console.warn(`[jtcsv] Line ${lineNumber}: ${error.message}`);
@@ -385,12 +462,15 @@ export function createCsvToJsonStream(options: CsvToJsonStreamOptions = {}): Tra
       
       transform(chunk: Buffer | string, encoding: BufferEncoding, callback: TransformCallback) {
         try {
-          // Convert chunk to string
-          const chunkStr = chunk.toString();
+          let chunkStr = typeof chunk === 'string' ? chunk : decoder.write(chunk);
+          if (firstChunk && chunkStr.length > 0) {
+            chunkStr = chunkStr.replace(/^\uFEFF/, '');
+            firstChunk = false;
+          }
           buffer += chunkStr;
           
           // Process complete lines
-          const taken = takeCompleteRecords(buffer);
+          const taken = takeCompleteRecords(buffer, rfc4180Compliant);
           const lines = taken.records;
           buffer = taken.rest;
           
@@ -398,19 +478,20 @@ export function createCsvToJsonStream(options: CsvToJsonStreamOptions = {}): Tra
           let errorLine = '';  // Объявляем вне цикла для доступа в catch
           let errorLineNumber = 0;
           for (const line of lines) {
+            inputLineNumber = nextLineNumber;
+            nextLineNumber += line.split(/\r\n|\r|\n/).length;
             if (line.trim() === '') {
               continue; // Skip empty lines
             }
-            inputLineNumber += 1;
             errorLine = line;
             errorLineNumber = inputLineNumber;
             
             // Check max rows limit
-            if (rowCount >= maxRows) {
+            if (headersProcessed && dataRowCount >= maxRows) {
               throw new LimitError(
                 `CSV size exceeds maximum limit of ${maxRows} rows`,
                 maxRows,
-                rowCount + 1
+                dataRowCount + 1
               );
             }
             
@@ -438,8 +519,9 @@ export function createCsvToJsonStream(options: CsvToJsonStreamOptions = {}): Tra
                 }
               }
               if (finalHeaders.length === 0) {
-                finalHeaders = headers.map((header) => renameMap[header] || header);
+                finalHeaders = headers.map((header) => Object.prototype.hasOwnProperty.call(renameMap, header) ? renameMap[header] || header : header);
               }
+              dataRowCount++;
               
               // Handle field count mismatch
               if (values.length !== finalHeaders.length) {
@@ -455,7 +537,12 @@ export function createCsvToJsonStream(options: CsvToJsonStreamOptions = {}): Tra
               const row: AnyObject = {};
               for (let j = 0; j < finalHeaders.length; j++) {
                 const value = normalizeValue(values[j]);
-                row[finalHeaders[j]] = value;
+                const header = finalHeaders[j];
+                if (header === '__proto__') {
+                  Object.defineProperty(row, header, { value, enumerable: true, configurable: true, writable: true });
+                } else {
+                  row[header] = value;
+                }
               }
 
               if (repairRowShifts) {
@@ -491,7 +578,7 @@ export function createCsvToJsonStream(options: CsvToJsonStreamOptions = {}): Tra
                 emitRow(row, line, inputLineNumber, this);
               }
             } catch (error: any) {
-              if (!headersProcessed && hasHeaders) {
+              if (!headersProcessed) {
                 throw error;
               }
               if (handleRowError(error as Error, errorLine, errorLineNumber)) {
@@ -507,21 +594,24 @@ export function createCsvToJsonStream(options: CsvToJsonStreamOptions = {}): Tra
       },
       
       flush(callback: TransformCallback) {
+        buffer += decoder.end();
+        const finalRecord = takeCompleteRecords(buffer, rfc4180Compliant, true);
+        buffer = finalRecord.records.length ? finalRecord.records[0] : finalRecord.rest;
         // Process any remaining data in buffer
         if (buffer.trim() !== '') {
           let errorLine = buffer;  // Объявляем вне try для доступа в catch
           let errorLineNumber = inputLineNumber;
           try {
             // Check max rows limit
-            if (rowCount >= maxRows) {
+            if (headersProcessed && dataRowCount >= maxRows) {
               throw new LimitError(
                 `CSV size exceeds maximum limit of ${maxRows} rows`,
                 maxRows,
-                rowCount + 1
+                dataRowCount + 1
               );
             }
             if (rowCount < maxRows) {
-              inputLineNumber += 1;
+              inputLineNumber = nextLineNumber;
               errorLineNumber = inputLineNumber;
               // Auto-detect delimiter if needed
               if (!finalDelimiter && autoDetect && !headersProcessed) {
@@ -533,6 +623,7 @@ export function createCsvToJsonStream(options: CsvToJsonStreamOptions = {}): Tra
               }
               
               const values = parseCsvLine(buffer, finalDelimiter, trim, inputLineNumber, { rfc4180Compliant });
+              const isHeaderRecord = !headersProcessed && hasHeaders;
               
               if (!headersProcessed) {
                 if (hasHeaders) {
@@ -540,9 +631,11 @@ export function createCsvToJsonStream(options: CsvToJsonStreamOptions = {}): Tra
                 } else {
                   finalizeHeaders(values.map((_, index) => `column${index + 1}`));
                 }
-              } else {
+              }
+              if (!isHeaderRecord) {
+                dataRowCount++;
                 if (finalHeaders.length === 0) {
-                  finalHeaders = headers.map((header) => renameMap[header] || header);
+                  finalHeaders = headers.map((header) => Object.prototype.hasOwnProperty.call(renameMap, header) ? renameMap[header] || header : header);
                 }
                 
                 if (values.length !== finalHeaders.length) {
@@ -557,7 +650,12 @@ export function createCsvToJsonStream(options: CsvToJsonStreamOptions = {}): Tra
                 const row: AnyObject = {};
                 for (let j = 0; j < finalHeaders.length; j++) {
                   const value = normalizeValue(values[j]);
-                  row[finalHeaders[j]] = value;
+                  const header = finalHeaders[j];
+                  if (header === '__proto__') {
+                    Object.defineProperty(row, header, { value, enumerable: true, configurable: true, writable: true });
+                  } else {
+                    row[header] = value;
+                  }
                 }
 
                 if (repairRowShifts) {
@@ -594,7 +692,7 @@ export function createCsvToJsonStream(options: CsvToJsonStreamOptions = {}): Tra
               }
             }
           } catch (error: any) {
-            if (!headersProcessed && hasHeaders) {
+            if (!headersProcessed) {
               callback(error);
               return;
             }
@@ -741,7 +839,7 @@ export async function streamCsvToJson(
 }
 
 /**
- * Asynchronous version with worker thread support
+ * Asynchronous stream parsing with terminal progress reporting.
  */
 export async function streamCsvToJsonAsync(
   csv: string,
@@ -749,25 +847,27 @@ export async function streamCsvToJsonAsync(
     useWorkers?: boolean;
     workerCount?: number;
     chunkSize?: number;
-    onProgress?: (_progress: { processed: number; total: number; percentage: number }) => void;
+    onProgress?: (_progress: { processed: number; total: number; percentage: number }) => void | Promise<void>;
   } = {}
 ): Promise<AnyArray> {
   return safeExecuteAsync(async () => {
-    const { useWorkers = false, workerCount, chunkSize: _unusedChunkSize, onProgress: _unusedOnProgress, ...streamOptions } = options;
-    if (!useWorkers) {
-      return streamCsvToJson(csv, streamOptions);
+    const { useWorkers = false, workerCount, chunkSize, onProgress, ...streamOptions } = options;
+    if (typeof useWorkers !== 'boolean') {
+      throw new ConfigurationError('useWorkers must be a boolean');
     }
-    // For batch (string-input) parallelization, route through parallelCsvToJson.
-    // True parallel streaming on a Node Readable is a different beast — one
-    // worker per chunk would defeat backpressure. That belongs to a future
-    // streaming worker pool design.
-    return parallelCsvToJson(
-      csv,
-      streamOptions as Record<string, unknown>,
-      { concurrency: workerCount ?? 0 },
-       
-      (input, opts) => streamCsvToJson(input, opts as any)
-    );
+    if (useWorkers || workerCount !== undefined || chunkSize !== undefined) {
+      throw new ConfigurationError('streamCsvToJsonAsync does not support worker options or chunkSize');
+    }
+    if (onProgress !== undefined && typeof onProgress !== 'function') {
+      throw new ConfigurationError('onProgress must be a function');
+    }
+    if (typeof csv !== 'string') {
+      throw new ValidationError('Input must be a CSV string');
+    }
+    const result = await streamCsvToJson(csv, streamOptions);
+    const total = Buffer.byteLength(csv, 'utf8');
+    await onProgress?.({ processed: total, total, percentage: 100 });
+    return result;
   }, 'STREAM_PROCESSING_ERROR', { function: 'streamCsvToJsonAsync' });
 }
 

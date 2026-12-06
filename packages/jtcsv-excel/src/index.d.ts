@@ -5,12 +5,29 @@
  * @date 2026-01-23
  */
 
-declare module '@jtcsv/excel' {
-  import ExcelJS from 'exceljs';
+import type * as ExcelJSModule from 'jtcsv-exceljs';
+import type { CsvToJsonOptions, JsonToCsvOptions } from 'jtcsv';
+
+declare class JtcsvExcel {
+  static fromExcel(input: string | Buffer, options?: JtcsvExcel.ExcelToJsonOptions): Promise<any[]>;
+  static toExcel(data: any[], output?: string | null, options?: JtcsvExcel.JsonToExcelOptions): Promise<string | Buffer>;
+  static excelToCsv(input: string | Buffer, options?: JtcsvExcel.ExcelToJsonOptions & { csvOptions?: JsonToCsvOptions }): Promise<string>;
+  static csvToExcel(csv: string, output?: string | null, options?: { csvOptions?: CsvToJsonOptions; excelOptions?: JtcsvExcel.JsonToExcelOptions }): Promise<string | Buffer>;
+  static readMultipleSheets(input: string | Buffer, options?: JtcsvExcel.ExcelToJsonOptions): Promise<Record<string, JtcsvExcel.SheetData>>;
+  static createMultiSheetExcel(sheetsData: Record<string, any[]>, output?: string | null, options?: JtcsvExcel.JsonToExcelOptions): Promise<string | Buffer>;
+  static exportWithFormatting(data: any[], formatting?: JtcsvExcel.ExportFormattingOptions, output?: string | null): Promise<string | Buffer>;
+  static getExcelMetadata(input: string | Buffer): Promise<JtcsvExcel.ExcelMetadata>;
+  static createTemplate(headers: string[], options?: JtcsvExcel.TemplateOptions): Promise<Buffer>;
+  static createJtcsvPlugin(): any;
+  static jtcsvPlugin: typeof JtcsvExcel.createJtcsvPlugin;
+  static ExcelJS: typeof ExcelJSModule;
+}
+
+declare namespace JtcsvExcel {
 
   export interface ExcelToJsonOptions {
     sheetNumber?: number;
-    sheetName?: string;
+    sheetName?: string | null;
     hasHeaders?: boolean;
     headerRow?: number;
     dataStartRow?: number;
@@ -22,9 +39,9 @@ declare module '@jtcsv/excel' {
   export interface JsonToExcelOptions {
     sheetName?: string;
     includeHeaders?: boolean;
-    headers?: string[];
-    columnStyles?: Record<string, Partial<ExcelJS.Style>>;
-    headerStyle?: Partial<ExcelJS.Style>;
+    headers?: string[] | null;
+    columnStyles?: Record<string, Partial<ExcelJSModule.Style>>;
+    headerStyle?: Partial<ExcelJSModule.Style>;
     autoWidth?: boolean;
     freezeHeader?: boolean;
     returnBuffer?: boolean;
@@ -32,11 +49,11 @@ declare module '@jtcsv/excel' {
 
   export interface FormattingRule {
     condition: (value: any, row: any, rowIndex: number) => boolean;
-    style: Partial<ExcelJS.Style>;
+    style: Partial<ExcelJSModule.Style>;
   }
 
   export interface ExportFormattingOptions {
-    headerStyle?: Partial<ExcelJS.Style>;
+    headerStyle?: Partial<ExcelJSModule.Style>;
     rules?: Record<string, FormattingRule[]>;
     numberFormat?: string;
     dateFormat?: string;
@@ -61,7 +78,7 @@ declare module '@jtcsv/excel' {
     manager?: string;
     title?: string;
     subject?: string;
-    keywords?: string[];
+    keywords?: string;
     category?: string;
     description?: string;
     language?: string;
@@ -73,7 +90,7 @@ declare module '@jtcsv/excel' {
       state: string;
       rowCount: number;
       columnCount: number;
-      dimensions: string;
+      dimensions: ExcelJSModule.Range;
       hasHeaderRow: boolean;
       properties: any;
     }>;
@@ -86,57 +103,8 @@ declare module '@jtcsv/excel' {
     validationRules?: Record<string, string[]>;
   }
 
-  export class JtcsvExcel {
-    static fromExcel(input: string | Buffer, options?: ExcelToJsonOptions): Promise<any[]>;
-    
-    static toExcel(
-      data: any[], 
-      output?: string | null, 
-      options?: JsonToExcelOptions
-    ): Promise<string | Buffer>;
-    
-    static excelToCsv(input: string | Buffer, options?: ExcelToJsonOptions & { csvOptions?: any }): Promise<string>;
-    
-    static csvToExcel(
-      csv: string, 
-      output?: string | null, 
-      options?: { csvOptions?: any; excelOptions?: JsonToExcelOptions }
-    ): Promise<string | Buffer>;
-    
-    static readMultipleSheets(input: string | Buffer, options?: ExcelToJsonOptions): Promise<Record<string, SheetData>>;
-    
-    static createMultiSheetExcel(
-      sheetsData: Record<string, any[]>, 
-      output?: string | null, 
-      options?: JsonToExcelOptions
-    ): Promise<string | Buffer>;
-    
-    static exportWithFormatting(
-      data: any[], 
-      formatting?: ExportFormattingOptions, 
-      output?: string | null
-    ): Promise<string | Buffer>;
-    
-    static getExcelMetadata(input: string | Buffer): Promise<ExcelMetadata>;
-    
-    static createTemplate(headers: string[], options?: TemplateOptions): Promise<Buffer>;
-    
-    static createJtcsvPlugin(): any;
-  }
-
-  export const fromExcel: typeof JtcsvExcel.fromExcel;
-  export const toExcel: typeof JtcsvExcel.toExcel;
-  export const excelToCsv: typeof JtcsvExcel.excelToCsv;
-  export const csvToExcel: typeof JtcsvExcel.csvToExcel;
-  export const readMultipleSheets: typeof JtcsvExcel.readMultipleSheets;
-  export const createMultiSheetExcel: typeof JtcsvExcel.createMultiSheetExcel;
-  export const exportWithFormatting: typeof JtcsvExcel.exportWithFormatting;
-  export const getExcelMetadata: typeof JtcsvExcel.getExcelMetadata;
-  export const createTemplate: typeof JtcsvExcel.createTemplate;
-  export const jtcsvPlugin: any;
-  export const ExcelJS: typeof ExcelJS;
 }
 
-export {};
+export = JtcsvExcel;
 
 

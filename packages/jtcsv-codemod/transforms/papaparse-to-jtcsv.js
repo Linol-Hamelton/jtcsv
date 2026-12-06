@@ -1,166 +1,163 @@
 /**
- * jscodeshift transform: papaparse → jtcsv.
- *
- * Rewrites:
- *   import Papa from 'papaparse'         →  import { csvToJson, jsonToCsv } from 'jtcsv'
- *   const Papa = require('papaparse')    →  const { csvToJson, jsonToCsv } = require('jtcsv')
- *
- *   Papa.parse(csv, { header: true, dynamicTyping: true })
- *     →  csvToJson(csv, { hasHeaders: true, parseNumbers: true })
- *
- *   Papa.unparse(rows, { delimiter: ';' })
- *     →  jsonToCsv(rows, { delimiter: ';' })
- *
- *   Papa.parse(csv).data            →  csvToJson(csv)
- *   Papa.unparse(rows)              →  jsonToCsv(rows)
- *
- * Limitations (deliberate, surfaced as TODO comments in the output):
- *   - Streaming Papa.parse(file, { step: ... }) is not converted (jtcsv
- *     uses Node Transform streams; mapping the step callback to a
- *     `for await` loop is not 1:1).
- *   - `Papa.parse(file, { complete })` callback flows are flagged with
- *     `// TODO(jtcsv-codemod): switch to async readCsvAsJson + await`.
- *
- * Run:
- *   npx jscodeshift -t node_modules/jtcsv-codemod/transforms/papaparse-to-jtcsv.js src/
+ * Conservative Papa Parse migration. Validate the entire file before changing
+ * imports: a skipped call must never be stranded without its Papa binding.
+ * Only direct parse(..., { header: true }).data and unparse(...) calls qualify.
  */
-
-const PAPA_OPTIONS_MAP = {
-  header: 'hasHeaders',
-  dynamicTyping: 'parseNumbers',
-  delimiter: 'delimiter',
-  newline: 'newline',
-  quoteChar: 'quoteChar',
-  escapeChar: 'escapeChar',
-  comments: 'comments',
-  skipEmptyLines: 'skipEmptyLines',
-  // Other Papa options that have no jtcsv equivalent are passed through
-  // unchanged so the user's intent isn't silently lost; we leave a comment
-  // pointing at them.
-};
-
-const PAPA_DROP_OPTIONS = new Set([
-  // Papa-specific flags that don't translate; we drop them and append a comment.
-  'worker', 'download', 'fastMode', 'beforeFirstChunk', 'transformHeader',
-  'preview', 'encoding', 'chunk', 'step', 'complete', 'error',
-]);
-
 module.exports = function transformer(file, api) {
   const j = api.jscodeshift;
   const root = j(file.source);
-  let papaLocalName = null;
+  const bindings = [];
+  const reasons = new Set();
+  const calls = [];
+  let foundPapa = false;
 
-  // 1) Rewrite imports.
-  root
-    .find(j.ImportDeclaration, { source: { value: 'papaparse' } })
-    .forEach((p) => {
-      const def = p.node.specifiers.find((s) => s.type === 'ImportDefaultSpecifier');
-      if (def) papaLocalName = def.local.name;
-      p.replace(
-        j.importDeclaration(
-          [
-            j.importSpecifier(j.identifier('csvToJson')),
-            j.importSpecifier(j.identifier('jsonToCsv')),
-          ],
-          j.literal('jtcsv'),
-        ),
-      );
+  root.find(j.ImportDeclaration, { source: { value: 'papaparse' } }).forEach((p) => {
+    foundPapa = true;
+    if (p.node.specifiers.length !== 1 || p.node.specifiers[0].type !== 'ImportDefaultSpecifier') {
+      reasons.add('named, namespace or side-effect imports require manual migration');
+      return;
+    }
+    bindings.push({ path: p, id: p.node.specifiers[0].local, esm: true });
+  });
+  root.find(j.CallExpression, {
+    callee: { type: 'Identifier', name: 'require' },
+    arguments: [{ value: 'papaparse' }],
+  }).forEach((p) => {
+    foundPapa = true;
+    const parent = p.parent.node;
+    if (p.node.arguments.length !== 1 || parent.type !== 'VariableDeclarator' ||
+        parent.init !== p.node || parent.id.type !== 'Identifier' || p.scope.lookup('require')) {
+      reasons.add('indirect, destructured or shadowed require requires manual migration');
+      return;
+    }
+    bindings.push({ path: p.parent, id: parent.id, esm: false });
+  });
+  if (!foundPapa) return null;
+  if (bindings.length !== 1) reasons.add('exactly one default import or direct require is required');
+
+  if (bindings.length === 1) {
+    const binding = bindings[0];
+    if (root.find(j.JSXIdentifier, { name: binding.id.name }).size()) {
+      reasons.add('JSX references require manual migration');
+    }
+    root.find(j.Identifier, { name: binding.id.name }).forEach((p) => {
+      if (p.node === binding.id) return;
+      const member = p.parent.node;
+      const callPath = p.parent.parent;
+      if (member.type !== 'MemberExpression' || member.object !== p.node || member.computed ||
+          !['parse', 'unparse'].includes(member.property.name) ||
+          callPath.node.type !== 'CallExpression' || callPath.node.callee !== member ||
+          callPath.node.optional || member.optional) {
+        reasons.add('aliases, shadowed bindings or other Papa members require manual migration');
+        return;
+      }
+      calls.push({ path: callPath, method: member.property.name });
     });
+  }
 
-  // 2) Rewrite `const X = require('papaparse')`.
-  root
-    .find(j.VariableDeclarator, {
-      init: { callee: { name: 'require' }, arguments: [{ value: 'papaparse' }] },
-    })
-    .forEach((p) => {
-      if (p.node.id.type === 'Identifier') papaLocalName = p.node.id.name;
-      p.replace(
-        j.variableDeclarator(
-          j.objectPattern([
-            j.property.from({
-              kind: 'init', shorthand: true,
-              key: j.identifier('csvToJson'),
-              value: j.identifier('csvToJson'),
-            }),
-            j.property.from({
-              kind: 'init', shorthand: true,
-              key: j.identifier('jsonToCsv'),
-              value: j.identifier('jsonToCsv'),
-            }),
-          ]),
-          j.callExpression(j.identifier('require'), [j.literal('jtcsv')]),
-        ),
-      );
-    });
-
-  if (!papaLocalName) return null;
-
-  // 3) Walk Papa.parse(...) and Papa.unparse(...).
-  root
-    .find(j.CallExpression, {
-      callee: {
-        type: 'MemberExpression',
-        object: { name: papaLocalName },
-        property: { name: (n) => n === 'parse' || n === 'unparse' },
-      },
-    })
-    .forEach((p) => {
-      const method = p.node.callee.property.name;
-      const args = p.node.arguments;
-      const newName = method === 'parse' ? 'csvToJson' : 'jsonToCsv';
-
-      // Translate options object (second arg) if present.
-      if (args[1] && args[1].type === 'ObjectExpression') {
-        const droppedOptions = [];
-        const newProps = args[1].properties
-          .map((prop) => {
-            if (prop.type !== 'Property' && prop.type !== 'ObjectProperty') return prop;
-            const key = prop.key.name || prop.key.value;
-            if (PAPA_DROP_OPTIONS.has(key)) {
-              droppedOptions.push(key);
-              return null;
-            }
-            const renamed = PAPA_OPTIONS_MAP[key];
-            if (!renamed) return prop;
-            const next = j.property('init', j.identifier(renamed), prop.value);
-            return next;
-          })
-          .filter(Boolean);
-        args[1].properties = newProps;
-        if (droppedOptions.length) {
-          // Attach a leading line-comment to the enclosing statement; the
-          // expression itself can't carry leading-line comments through
-          // jscodeshift's printer reliably, so we walk up to the
-          // ExpressionStatement / VariableDeclaration / etc.
-          let parent = p.parent;
-          while (parent && !/Statement$|Declaration$/.test(parent.node.type)) {
-            parent = parent.parent;
-          }
-          const note = ` TODO(jtcsv-codemod): dropped Papa-specific options: ${droppedOptions.join(', ')}`;
-          const target = parent ? parent.node : p.node;
-          if (!target.comments) target.comments = [];
-          target.comments.push(j.commentLine(note, true, false));
+  for (const call of calls) {
+    const args = call.path.node.arguments;
+    if (args.length < 1 || args.length > 2 || args.some((arg) => arg.type === 'SpreadElement')) {
+      reasons.add('spread or unexpected call arguments require manual migration');
+      continue;
+    }
+    const options = args[1];
+    const properties = [];
+    const keys = new Set();
+    let hasHeaders = false;
+    if (options && options.type !== 'ObjectExpression') {
+      reasons.add('options must be a static object literal');
+      continue;
+    }
+    for (const prop of options ? options.properties : []) {
+      if (!['Property', 'ObjectProperty'].includes(prop.type) || prop.computed || prop.method ||
+          (prop.kind && prop.kind !== 'init')) {
+        reasons.add('computed, spread or method options require manual migration');
+        continue;
+      }
+      const key = prop.key.type === 'Identifier' ? prop.key.name : prop.key.value;
+      const value = prop.value.value;
+      const literal = ['Literal', 'BooleanLiteral', 'StringLiteral'].includes(prop.value.type);
+      if (keys.has(key)) reasons.add('duplicate options require manual migration');
+      keys.add(key);
+      if (key === 'header' && literal && typeof value === 'boolean') {
+        hasHeaders = value;
+        properties.push(j.property('init', j.identifier(call.method === 'parse' ? 'hasHeaders' : 'includeHeaders'), prop.value));
+      } else if (key === 'dynamicTyping' && call.method === 'parse' && literal && value === false) {
+        properties.push(j.property('init', j.identifier('parseNumbers'), prop.value));
+      } else if (key === 'delimiter' && literal && typeof value === 'string' &&
+          value.length === 1 && !/[\r\n"]/.test(value)) {
+        properties.push(j.property('init', j.identifier('delimiter'), prop.value));
+      } else {
+        const label = typeof key === 'string' && /^[a-zA-Z_$][\w$]*$/.test(key) ? key : '<non-identifier key>';
+        reasons.add(`unsupported or non-static option: ${label}`);
+      }
+    }
+    if (call.method === 'parse') {
+      const parent = call.path.parent.node;
+      if (!hasHeaders) reasons.add('parse requires explicit header: true; array rows are not equivalent');
+      if (parent.type !== 'MemberExpression' || parent.object !== call.path.node ||
+          parent.computed || parent.optional || parent.property.name !== 'data') {
+        reasons.add('parse result envelopes require manual migration; only direct .data is supported');
+      } else {
+        let target = call.path.parent;
+        while (target.parent && ['Property', 'ObjectProperty', 'ObjectPattern', 'ArrayPattern', 'RestElement']
+          .includes(target.parent.node.type)) target = target.parent;
+        const owner = target.parent.node;
+        if ((['AssignmentExpression', 'ForOfStatement', 'ForInStatement'].includes(owner.type) &&
+            owner.left === target.node) || ['UpdateExpression', 'UnaryExpression'].includes(owner.type)) {
+          reasons.add('writes to parse results require manual migration');
         }
       }
+      // Papa preserves whitespace; jtcsv trims it unless explicitly disabled.
+      properties.push(j.property('init', j.identifier('trim'), j.literal(false)));
+    }
+    call.properties = properties;
+  }
 
-      p.replace(j.callExpression(j.identifier(newName), args));
-    });
+  if (!calls.length) reasons.add('no supported direct calls found');
+  if (reasons.size) {
+    const marker = '// TODO(jtcsv-codemod): skipped file; ';
+    if (file.source.includes(marker)) return null;
+    const note = `${marker}${[...reasons].join('; ')}. Original Papa import and calls preserved.\n`;
+    // Keep an executable script's hashbang on its required first line.
+    const hashbang = /^(#![^\r\n]*(?:\r?\n|$))/.exec(file.source);
+    return hashbang ? hashbang[0] + note + file.source.slice(hashbang[0].length) : note + file.source;
+  }
 
-  // 4) Replace any remaining `Papa.parse(...).data` shortcut.
-  root
-    .find(j.MemberExpression, {
-      object: { type: 'CallExpression' },
-      property: { name: 'data' },
-    })
-    .forEach((p) => {
-      const inner = p.node.object;
-      if (inner.callee && inner.callee.name === 'csvToJson') {
-        p.replace(inner);
+  const names = new Map();
+  for (const call of calls) {
+    const exported = call.method === 'parse' ? 'csvToJson' : 'jsonToCsv';
+    if (!names.has(exported)) {
+      let local = exported;
+      let suffix = 1;
+      while (root.find(j.Identifier, { name: local }).size()) {
+        local = `jtcsv${exported[0].toUpperCase()}${exported.slice(1)}${suffix++}`;
       }
-    });
-
+      names.set(exported, local);
+    }
+  }
+  for (const call of [...calls].reverse()) {
+    const exported = call.method === 'parse' ? 'csvToJson' : 'jsonToCsv';
+    const args = [call.path.node.arguments[0]];
+    if (call.properties.length) args.push(j.objectExpression(call.properties));
+    const replacement = j.callExpression(j.identifier(names.get(exported)), args);
+    if (call.method === 'parse') call.path.parent.replace(replacement);
+    else call.path.replace(replacement);
+  }
+  const binding = bindings[0];
+  if (binding.esm) {
+    const replacement = j.importDeclaration([...names].map(([exported, local]) =>
+      j.importSpecifier(j.identifier(exported), j.identifier(local))), j.literal('jtcsv'));
+    replacement.comments = binding.path.node.comments;
+    binding.path.replace(replacement);
+  } else {
+    binding.path.node.id = j.objectPattern([...names].map(([exported, local]) =>
+      j.property.from({ kind: 'init', shorthand: exported === local,
+        key: j.identifier(exported), value: j.identifier(local) })));
+    binding.path.node.init = j.callExpression(j.identifier('require'), [j.literal('jtcsv')]);
+  }
   return root.toSource({ quote: 'single', reuseWhitespace: true });
 };
 
-// jscodeshift parser hint — handle TS sources.
 module.exports.parser = 'tsx';

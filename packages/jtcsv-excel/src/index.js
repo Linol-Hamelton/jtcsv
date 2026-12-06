@@ -6,7 +6,7 @@
  * @date 2026-06-13
  */
 
-const ExcelJS = require('exceljs');
+const ExcelJS = require('jtcsv-exceljs');
 
 // As of 2.1.0: jtcsv-excel resolves the public 'jtcsv' package only.
 // Previous monorepo-relative require('../../../dist/...') / require('../../../index.ts')

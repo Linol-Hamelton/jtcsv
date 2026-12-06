@@ -5,7 +5,7 @@
 [![node](https://img.shields.io/node/v/jtcsv-react.svg)](https://nodejs.org)
 
 > React hooks and components for [`jtcsv`](https://www.npmjs.com/package/jtcsv).
-> `useCsvUpload`, `useCsvParse`, `useCsvDownload`, and `<CsvDropZone>` over
+> `useCsvImport`, `useCsvUpload`, `useCsvParse`, `useCsvDownload`, and `<CsvDropZone>` over
 > the SSR-safe `jtcsv/browser` surface.
 
 ---
@@ -21,11 +21,74 @@ npm install jtcsv-react jtcsv react react-dom
 
 | Peer        | Range              |
 | ----------- | ------------------ |
-| `jtcsv`     | `^3.2.0 \|\| ^4.0.0` |
+| `jtcsv`     | `^6.0.0`             |
 | `react`     | `^18 \|\| ^19`       |
 | `react-dom` | `^18 \|\| ^19` (optional) |
 
 ---
+
+## Checked CSV Import
+
+`useCsvImport` is the headless import workflow for files that must be checked
+before use. It wraps `inspectCsvStream`, not whole-file `parseCsvFile`.
+
+```tsx
+import { useCsvImport } from 'jtcsv-react';
+
+export function CheckedCsvImport() {
+  const { inspect, cancel, reset, report, progress, error, status, isInspecting } = useCsvImport({
+    requiredColumns: ['id', 'name'], previewRows: 20, maxErrors: 100
+  });
+  return (
+    <section aria-label="CSV import">
+      <label>
+        CSV file
+        <input type="file" accept=".csv,text/csv" onChange={event => {
+          const file = event.currentTarget.files?.[0];
+          if (file) void inspect(file);
+        }} />
+      </label>
+      <button type="button" disabled={!isInspecting} onClick={cancel}>Cancel</button>
+      <button type="button" onClick={reset}>Reset</button>
+      <p role="status">{status}: {progress?.recordsRead ?? 0} records inspected</p>
+      {error && <p role="alert">{error.message}</p>}
+      {report && <>
+        <p>{report.valid ? 'Structure accepted' : 'Review CSV errors'}</p>
+        <ul>{report.errors.map((issue, index) =>
+          <li key={index}>{issue.code}, line {issue.lineNumber}: {issue.message}</li>
+        )}</ul>
+        <pre>{JSON.stringify(report.preview, null, 2)}</pre>
+      </>}
+    </section>
+  );
+}
+```
+
+Returns `inspect(source, overrides?)`, `cancel`, `reset`, `report`, `progress`,
+`error`, `status` and `isInspecting`. Sources/options follow `jtcsv/import/stream`.
+Status is `idle | inspecting | complete | cancelled | error`. Invalid CSV is a
+completed report with `valid:false`, not an I/O failure. **`report.data` is only
+the bounded preview, not the complete imported dataset.**
+
+Starting an inspection cancels the previous operation. Only the newest operation
+may publish results/progress/callbacks. Reset clears state; unmount cancels and
+suppresses stale callbacks, including under React StrictMode. `signal` can cancel
+externally. Options and callbacks are shallow-snapshotted when `inspect` starts;
+updated props affect the next invocation, not the in-flight job.
+
+`onProgress`, `onComplete` and `onError` may return awaited promises. The report
+is published only after core cleanup and `onComplete` succeed. Cancellation
+returns `null` without `onError`; source/observer failures set `error`, await
+`onError`, then return `null`. A rejecting `onError` rejects the inspection promise
+while that operation is current. Cancelled or superseded callbacks cannot publish
+late results, but side effects already performed by user callbacks cannot be undone.
+If supplying a throwing `onError`, handle the promise rejection at the UI boundary.
+
+No parsing runs during render, so initial rendering is SSR-safe. Generic async
+producers still need to cooperate with cancellation; the hook cannot forcibly
+interrupt arbitrary external I/O. Legacy `useCsvUpload` retains its existing
+return shape and buffered parser, but now suppresses obsolete results after
+replacement/unmount. `CsvDropZone` activates its input with Enter and Space.
 
 ## Quick start
 

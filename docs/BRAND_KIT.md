@@ -12,7 +12,7 @@ description: Logo usage, color tokens, typography, voice, and the surfaces where
 The name is **jtcsv**, always lowercase. Never "JTCSV", "JtCsv", "Jtcsv", or "JT-CSV". The dash separator ("JT/CSV") is also off-brand.
 
 When paired with a tagline, use the locked POSITIONING phrasing:
-> "JSON ↔ CSV toolkit for Node.js and browser. ~18 KB gz core. Streaming, NDJSON/TSV, worker threads, TypeScript-native. Zero runtime deps in core."
+> "CSV/JSON toolkit for Node.js and browser. Checked import previews, incremental inspection, safe spreadsheet exports. No mandatory third-party runtime dependencies in core."
 
 ## Mark
 
@@ -129,10 +129,10 @@ Type-scale reference (the values VitePress already uses; documenting for parity 
 
 Already locked in [POSITIONING.md](/POSITIONING) — repeated here for brand surfaces (README, dev.to articles, slide decks):
 
-1. **Numbers over adjectives.** "~18 KB gz" beats "lightweight". "Zero runtime deps in core" beats "minimal dependencies".
-2. **Lock the canonical wedge phrases.** Bundle: `~18 KB gz`. Direction: `JSON ↔ CSV`. Deps: `Zero runtime deps in core`. Age: `~5 months`. Subpaths: `9`. Papaparse comparison: `~35 KB minified`. See [POSITIONING.md](/POSITIONING) for full list.
-3. **No marketing-blurb adjectives.** Banned: "Complete", "Powerful", "Modern", "Lightning-fast", "Seamless", "Cutting-edge". Replace with concrete numbers or specific behaviour.
-4. **Bidirectional everywhere.** Title says `JSON ↔ CSV`, not `CSV → JSON` or `CSV/JSON`.
+1. **Numbers over adjectives.** Quote the exact current measurement and command. "No mandatory third-party runtime dependencies in core" is accurate; do not call the whole install dependency-free.
+2. **Lock the canonical wedge phrases.** Direction: `JSON ↔ CSV`. Imports: checked bounded preview, not full import. Deps: `No mandatory third-party runtime dependencies in core`. Use only current `npm run size`/benchmark values; do not repeat the withdrawn gzip-vs-minified size slogan or historical star-count claims. See [POSITIONING.md](/POSITIONING).
+3. **No marketing-blurb adjectives.** Banned: "Complete", "Powerful", "Modern", "Lightning-fast", "Seamless", "Cutting-edge". Replace with concrete behaviour and verified limits.
+4. **Bidirectional everywhere.** Title says `JSON ↔ CSV`, not `CSV → JSON` or `CSV/JSON` when describing the toolkit as a whole.
 
 ## Surfaces & where the brand lives
 
@@ -148,8 +148,11 @@ Already locked in [POSITIONING.md](/POSITIONING) — repeated here for brand sur
 
 These items require credentials / payment / external accounts and cannot be completed automatically. Track each here and tick off when done.
 
-- [ ] **Register jtcsv.dev domain.** Currently referenced in POSITIONING.md and CODE_OF_CONDUCT.md (security@jtcsv.dev) but not registered. Operator should register via a registrar (Cloudflare / Namecheap / Porkbun), set up DNS, point at the GitHub Pages site once DOCS M7 deploy lands. Approx cost: $15-25/year.
-- [ ] **Reserve @jtcsv social handles.** Networks to claim, in priority order: GitHub org (already at `Linol-Hamelton` — consider renaming the org or creating a `jtcsv` org), Bluesky (`@jtcsv.bsky.social`), Mastodon/fosstodon (`@jtcsv@fosstodon.org`), Twitter/X (`@jtcsv` — likely squatted, check availability), npm org (`jtcsv` — currently the package owner is the personal account `fomenkoruslan`; creating an org is preferred for long-term maintenance).
+- [x] **Docs domain.** `jtcsv.online` is live through GitHub Pages; keep
+  `docs/public/CNAME` and the Pages custom-domain/HTTPS settings aligned.
+- [ ] **Reserve @jtcsv social handles.** Networks to claim in priority order:
+  Bluesky, Mastodon/fosstodon and Twitter/X. npm package ownership is separate;
+  a public name listing is not proof of operator authority.
 - [ ] **Designer-iteration logo (Phase 6 — budgeted $300 in the original 16-week plan).** Brief any designer with this doc + the SVG mark; ask for: a refined mark addressing visual weight, an animated SVG variant for the docs hero, and a PNG raster pack at 1×/2×/3× plus 16×16 / 32×32 / 64×64 / 128×128 / 256×256 favicon sizes. Replace docs/public/ assets when delivered; don't delete the hand-crafted SVGs (keep them as fallbacks / version history).
 - [ ] **Upload og-image.png to GitHub.** GitHub's social preview only accepts raster. Convert docs/public/og-image.svg to a 1200×630 PNG with any SVG-to-PNG tool (Inkscape, rsvg-convert, or browser screenshot). Upload via repo Settings → Social preview.
 
@@ -208,15 +211,16 @@ Add to `head[]` in `docs/.vitepress/config.mts`:
 head: [
   ['link', { rel: 'icon', type: 'image/svg+xml', href: '/favicon.svg' }],
   ['meta', { property: 'og:type', content: 'website' }],
-  ['meta', { property: 'og:title', content: 'jtcsv — JSON ↔ CSV toolkit' }],
-  ['meta', { property: 'og:description', content: '~18 KB gz core. Streaming, NDJSON/TSV, worker threads, TypeScript-native. Zero runtime deps in core.' }],
-  ['meta', { property: 'og:image', content: 'https://jtcsv.dev/og-image.svg' }],
+  ['meta', { property: 'og:title', content: 'jtcsv — CSV/JSON with checked imports' }],
+  ['meta', { property: 'og:description', content: 'Bounded import diagnostics, incremental streaming inspection and safe spreadsheet exports for Node and browsers.' }],
+  ['meta', { property: 'og:image', content: 'https://jtcsv.online/og-image.png' }],
   ['meta', { name: 'twitter:card', content: 'summary_large_image' }],
-  ['meta', { name: 'twitter:image', content: 'https://jtcsv.dev/og-image.svg' }],
+  ['meta', { name: 'twitter:image', content: 'https://jtcsv.online/og-image.png' }],
 ],
 ```
 
-(The `og:image` host swaps to `jtcsv.dev` once the operator follow-up registers the domain; until then, leave as-is — most crawlers resolve relative URLs against the page origin.)
+The apex site is deployed at `https://jtcsv.online`; the social card is served
+from the site and from `raw.githubusercontent.com` as a fallback.
 
 ### README hero
 
@@ -228,12 +232,13 @@ The repo README hero references the wordmark via raw GitHub:
 </p>
 ```
 
-GitHub raw-content SVGs render in README previews and on npmjs.com. Once jtcsv.dev is live, swap the src to the CDN URL for a faster fetch.
+GitHub raw-content SVGs render in README previews and on npmjs.com. The live site
+at `https://jtcsv.online` serves its own copy of the assets.
 
 ## Version history
 
 - **W15 (this doc)** — initial brand kit lockdown. SVG mark + wordmark + favicon + og-image, palette tokens, voice rules, operator follow-up checklist.
-- **W11** — npm description + README hero settled on the "~18 KB gz core / Zero runtime deps" canonical phrasing (see POSITIONING.md).
+- **W11** — npm description + README hero originally used a bundle-size slogan; it was withdrawn after the December 2026 audit because the comparison was not like-for-like.
 - **W6** — POSITIONING.md framework first authored: numbers-over-adjectives writing voice locked.
 - **Pre-W6** — no brand discipline; README varied in tone across releases.
 

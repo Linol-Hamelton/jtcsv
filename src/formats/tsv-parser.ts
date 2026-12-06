@@ -10,7 +10,7 @@ import fs from "fs";
 import path from "path";
 import { csvToJson } from "../../csv-to-json";
 import { jsonToCsv } from "../../json-to-csv";
-import { ValidationError, SecurityError, FileSystemError } from "../../errors";
+import { ValidationError, SecurityError, FileSystemError, ConfigurationError } from "../../errors";
 import { createJsonToCsvStream } from "../../stream-json-to-csv";
 import { createCsvToJsonStream } from "../../stream-csv-to-json";
 
@@ -252,6 +252,17 @@ class TsvParser {
    * @returns {Object} Результат валидации
    */
   static validateTsv(tsvString: string, options: any = {}) {
+    if (!options || typeof options !== 'object' || Array.isArray(options)) {
+      throw new ConfigurationError('Options must be an object');
+    }
+    for (const key of Object.keys(options)) {
+      if (key !== 'requireConsistentColumns' && key !== 'disallowEmptyFields') {
+        throw new ConfigurationError(`Unsupported TSV validation option: ${key}`);
+      }
+      if (typeof options[key] !== 'boolean') {
+        throw new ConfigurationError(`${key} must be a boolean`);
+      }
+    }
     const { requireConsistentColumns = true } = options;
     
     if (!tsvString || typeof tsvString !== 'string') {

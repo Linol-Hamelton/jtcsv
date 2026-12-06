@@ -4,14 +4,14 @@
 
 jtcsv provides powerful streaming capabilities for processing large CSV/JSON files without loading them entirely into memory. This guide covers all streaming APIs, best practices, and real-world examples.
 
-## Interactive streaming example
-<iframe
-  src="https://stackblitz.com/github/Linol-Hamelton/jtcsv?embed=1&file=docs/embeds/streaming.js&view=editor"
-  width="100%"
-  height="520"
-  style="border:0;border-radius:12px;overflow:hidden;"
-  title="JTCSV Streaming (StackBlitz)"
-></iframe>
+## Tested Node Streaming Example
+
+Run `node docs/embeds/streaming.js` after a build. This complete Node example
+uses the public `jtcsv/streams` entry and verifies the result. It is included
+in `npm run examples:smoke`; browser inspection uses `jtcsv/import/stream`
+and has a different result contract (bounded preview, not all imported rows).
+
+<<< ./embeds/streaming.js
 
 ## Why Streaming?
 

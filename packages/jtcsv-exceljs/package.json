@@ -1,0 +1,52 @@
+{
+  "name": "jtcsv-exceljs",
+  "version": "4.4.0",
+  "description": "Source-provenanced Node 18 compatible ExcelJS security backport for JTCSV",
+  "main": "excel.js",
+  "types": "index.d.ts",
+  "files": [
+    "excel.js",
+    "index.d.ts",
+    "lib",
+    "security",
+    "LICENSE",
+    "README.md",
+    "CHANGELOG.md",
+    "upstream.json",
+    "backport.json"
+  ],
+  "author": "JTCSV contributors; upstream ExcelJS by Guyon Roche and contributors",
+  "bugs": {
+    "url": "https://github.com/Linol-Hamelton/jtcsv/issues"
+  },
+  "homepage": "https://jtcsv.online/",
+  "publishConfig": {
+    "access": "public"
+  },
+  "engines": {
+    "node": ">=18.17.0"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Linol-Hamelton/jtcsv.git",
+    "directory": "packages/jtcsv-exceljs"
+  },
+  "scripts": {
+    "test": "node --test",
+    "prepublishOnly": "npm --prefix ../.. run prepublishOnly"
+  },
+  "dependencies": {
+    "dayjs": "1.11.23",
+    "fast-csv": "4.3.6",
+    "jszip": "3.10.1",
+    "readable-stream": "3.6.2",
+    "saxes": "5.0.1",
+    "tmp": "0.2.7",
+    "unzipper": "0.12.3",
+    "yazl": "3.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0"
+  }
+}

@@ -1,3 +1,8 @@
+> **Historical draft — not published. Do not publish these claims.**
+> The bundle comparison, test counts and provenance statements below were
+> withdrawn after the December 2026 audit. Use docs/POSITIONING.md,
+> docs/BENCHMARKS.md and the current README for verified statements.
+
 # Reddit post — r/javascript
 
 ## Title

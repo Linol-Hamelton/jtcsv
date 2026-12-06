@@ -1,17 +1,18 @@
 ---
 title: jtcsv/csv
-description: CSV-side public surface — sync, async, iterator, and file helpers. Tree-shakable to ~18 KB gzipped.
+description: CSV-side public surface — sync, async, iterator, file helpers and checked import inspection.
 ---
 
 # `jtcsv/csv`
 
 The smallest possible import surface for converting CSV text into JSON rows. The
 subpath ships only the parser plus delimiter helpers — streams, NDJSON, TSV and
-worker scaffolding tree-shake out, leaving ~18 KB gzipped with zero runtime
-dependencies. Defaults match what Excel emits (semicolon delimiter on empty
-input, BOM tolerance, RFC 4180 quoting, CSV-injection guard on) so most callers
-need no options at all. Pick this entry when your code path is "parse CSV, get
-rows"; for everything else consult the [decision tree](/API_DECISION_TREE).
+worker scaffolding tree-shake out. The prepared build measures about 22 KB gzip
+including transitive local modules; run `npm run size` for the exact artifact.
+Core conversion has no mandatory third-party runtime dependencies. Defaults match
+what Excel emits (BOM tolerance, RFC 4180 quoting) so most callers need no options
+at all. Pick this entry when your code path is "parse CSV, get rows"; for
+structural validation before import, use [`jtcsv/import`](#inspectcsv-csv-options).
 
 ```ts
 import { csvToJson } from 'jtcsv/csv';
@@ -98,13 +99,19 @@ when `useWorkers: true`.
 | --- | --- | --- | --- |
 | `useWorkers` | `boolean` | `false` | Enable worker-pool parallelism. |
 | `workerCount` | `number` | CPU cores − 1 | Pool size when `useWorkers: true`. |
-| `chunkSize` | `number` | auto | Bytes per worker chunk. |
+| `chunkSize` | `number` | auto | Positive integer target UTF-8 body bytes per worker task, rounded to record boundaries; unsupported fallback rejects. |
 | `onProgress` | `(p: { processed: number; total: number; percentage: number }) => void` | — | Progress callback. |
 
-Workers only pay off above the ~1 MB / 5 K-row threshold; below that the sync
+Workers are considered above the ~1 MB CSV threshold; below that the sync
 path is cheaper. If `worker_threads` is unavailable (browser bundle,
 restricted runtime) or a worker errors out, the call silently falls back to
 the synchronous parser so callers don't have to special-case environments.
+Explicit `chunkSize` requires an eligible parallel conversion and an explicit
+delimiter (or `autoDetect: false`); it is not ignored on fallback. Progress
+measures original UTF-8 input bytes including the header once. Sequential
+conversion reports only terminal completion. Progress callbacks may return an
+awaited promise; failures reject without retry. A lazy `fastPathMode: 'stream'`
+cannot report completion before iteration and therefore rejects `onProgress`.
 
 **Example**
 
@@ -270,16 +277,145 @@ const semi = autoDetectDelimiter('id;name\n1;Alice\n2;Bob', {
 - `ConfigurationError` — `candidates` is not an array, or contains non-string
   / multi-character entries.
 
+## inspectCsv(csv, options?)
+
+Use the universal `jtcsv/import` entry in Node or browser applications to inspect
+an already-loaded CSV string before import. It is also exported by the Node root
+API. It does not change `csvToJson`, require the DOM or start a worker.
+
+```js
+import { inspectCsv } from 'jtcsv/import';
+
+const report = inspectCsv(csv, {
+  delimiter: ',',
+  requiredColumns: ['id', 'name'],
+  renameMap: { identifier: 'id' },
+  previewRows: 20,
+  maxErrors: 100
+});
+if (!report.valid) {
+  console.log(report.errors, report.meta.complete);
+}
+```
+
+| Option | Default | Contract |
+|---|---|---|
+| `delimiter` | `,` | Explicit one-character delimiter; no unsafe sample-based guessing |
+| `trim` | `true` | Trim effective headers and mapped values, not the retained raw cells |
+| `renameMap` | `{}` | Own string mappings applied before duplicate/required checks |
+| `requiredColumns` | `[]` | Required effective column names; checks presence, not per-cell business rules |
+| `previewRows` | `20` | Integer0..1000; limits retained preview, not validation of remaining records |
+| `maxErrors` | `100` | Integer1..1000; stop at budget rather than allocate unbounded errors |
+| `maxRows` | `100000` | Positive safe integer; data-record limit, not counting the header |
+| `maxFieldLength` | `1048576` | Maximum decoded field length in UTF-16 code units |
+| `maxRecordLength` | `4194304` | Maximum source record length, excluding terminator, in UTF-16 code units |
+| `parseNumbers` | `false` | Opt-in safe finite numeric conversion; identifiers with leading zeros and unsafe integers remain strings |
+| `parseBooleans` | `false` | Opt-in true/false conversion |
+
+`report.preview` retains the first `previewRows` records as decoded string arrays
+with physical starting lines and logical data-row indices. It preserves extra
+fields, empty cells and duplicate-header positions before object mapping.
+`report.data` includes **only valid mapped rows in that preview**, not all scanned
+records. A header defect prevents ambiguous mapped objects but does not erase raw
+preview cells. Special keys such as `__proto__` remain own data properties.
+
+`meta.recordsRead`, `validRows` and `invalidRows` refer to inspected data records;
+`originalHeaders` and `headers` distinguish original and effective names.
+`previewTruncated` indicates omitted preview records. `complete` is false when
+inspection stopped on a syntax/length/row/error budget. `errorsTruncated` is a
+conservative marker: hitting the exact error budget stops immediately, so it is
+true even if no additional diagnostics would have appeared at EOF. Top-level
+`valid` requires no diagnostics and a complete inspection.
+
+Blank physical records are skipped; a quoted empty record is retained. BOM,
+CR/LF/CRLF, multiline fields, escaped double quotes and no final newline are
+supported. A malformed quote is fatal, not an invitation to guess the next row
+boundary. Diagnostic context is capped at160 characters. Invalid configuration
+throws; user-file problems are returned in the report. Unknown option keys are
+rejected rather than silently ignored.
+
+This first-stage API is not full JSON Schema validation, a File stream, an
+automatic repair tool or a complete import wizard. After inspection, choose an
+explicit full parsing/import path with matching delimiter and header policy.
+
+## inspectCsvStream(source, options?)
+
+`jtcsv/import/stream` exports a universal incremental inspector. The Node root
+also exports it, but browser applications should use the dedicated entry to
+avoid Node dependencies. It shares the same scanner/report contract as
+`inspectCsv`; splitting UTF-8, escaped quotes or CRLF across chunks does not
+change records, error locations or the bounded preview.
+
+```js
+import { inspectCsvStream } from 'jtcsv/import/stream';
+
+const abort = new AbortController();
+const report = await inspectCsvStream(file, {
+  requiredColumns: ['id'], previewRows: 20, chunkSize: 65536,
+  signal: abort.signal,
+  onProgress: async ({ bytesRead, totalBytes, recordsRead, done }) => {
+    console.log({ bytesRead, totalBytes, recordsRead, done });
+  }
+});
+```
+
+Accepted sources are File/Blob, Web `ReadableStream<string | Uint8Array>`, or
+`AsyncIterable<string | Uint8Array>` (including Node Readable/Buffer chunks).
+A loaded string belongs to `inspectCsv`. A source must use either text or bytes,
+not mix them; ArrayBuffer, DataView and other typed-array chunks reject explicitly.
+Bytes are decoded as UTF-8 with fatal malformed/truncated-sequence handling.
+Already-decoded string chunks retain their JavaScript content unchanged.
+
+All `CsvImportOptions` remain supported. Additional options:
+
+| Option | Default | Contract |
+|---|---|---|
+| `signal` | none | AbortSignal; already-aborted calls do not acquire a source |
+| `onProgress` | none | Awaited callback; failure rejects without replay or successful terminal event |
+| `chunkSize` | `65536` | Integer1..1048576; Blob slice size and maximum text/byte decoding slice |
+
+Progress contains `bytesRead` (bytes pulled;0 for text sources), `charactersRead`
+(decoded UTF-16 code units delivered), `recordsRead` and `done`. Blob/File adds
+`totalBytes`; unknown-size sources omit it. Bytes/characters can exceed the exact
+stopping character within a pulled/decoded chunk. `done:true` means inspection
+completed, including deliberate limit stops; `report.meta.complete` separately
+indicates whether the whole source was inspected. Progress callbacks run after
+each source chunk and once at successful completion, not once per row.
+
+One read is active at a time; async progress provides backpressure. File/Blob
+uses slices, not whole-file text/arrayBuffer or a retained array of chunks.
+For other producers, `chunkSize` cannot undo a giant allocation made upstream.
+Memory includes configured preview/errors, headers/current record and one source
+chunk; it is not an absolute heap ceiling. Fields are stored as flat blocks,
+avoiding the per-character string-chain amplification in the earlier inspector.
+Periodic task yields permit timer/UI-driven cancellation of an immediately
+available producer; this does not offload CPU work to a worker.
+
+On an early limit, callback/decode/read failure or abort, Web readers are cancelled
+and unlocked, and iterable `return()` is requested. Node Readables are destroyed
+when aborting a pending read. Natural EOF does not cancel an already completed
+source. Original errors and `signal.reason` take precedence over cleanup errors.
+On abort, cleanup requests are observed but a noncooperative producer/cancel hook
+is not awaited indefinitely; generic external I/O may continue until it cooperates.
+On ordinary success/failure, cleanup promises are awaited unless aborted.
+
+Exact report parity sometimes needs lookahead: fatal errors and row limits keep
+at most160 characters of the current physical-line context; an error/row budget
+followed only by blank lines needs EOF to confirm there is no further data.
+This consumes no unbounded buffer, but an endless blank producer still requires
+cancellation. Malformed CSV yields a report, whereas invalid options, source,
+UTF-8, I/O, progress and cancellation reject the promise.
+
 ## Deprecated aliases
 
 These were the pre-1.x file-helper names. They forward to the canonical
 functions and emit a one-shot `DeprecationWarning` the first time they are
-called. They will be removed in `jtcsv 5.0`.
+called. They remain supported in 5.x until a separately announced major removal.
 
 | Alias | Canonical | Removed in |
 | --- | --- | --- |
-| `csvToJsonFile` | [`readCsvAsJson`](#readcsvasjson-filepath-options) | jtcsv 5.0 |
-| `csvToJsonFileSync` | [`readCsvAsJsonSync`](#readcsvasjsonsync-filepath-options) | jtcsv 5.0 |
+| `csvToJsonFile` | [`readCsvAsJson`](#readcsvasjson-filepath-options) | Not scheduled |
+| `csvToJsonFileSync` | [`readCsvAsJsonSync`](#readcsvasjsonsync-filepath-options) | Not scheduled |
 
 ```ts
 // Old (warns once):

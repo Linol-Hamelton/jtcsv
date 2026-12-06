@@ -4,6 +4,11 @@ description: 'Bundle size, API ergonomics, security defaults, streaming model, a
 date: 2026-06-15
 canonical_url: ''
 ---
+> **Historical draft — not published. Do not publish these claims.**
+> The bundle comparison, test counts and provenance statements below were
+> withdrawn after the December 2026 audit. Use docs/POSITIONING.md,
+> docs/BENCHMARKS.md and the current README for verified statements.
+
 
 ## TL;DR
 

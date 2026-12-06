@@ -1,6 +1,7 @@
 import { describe, test, expect, beforeEach, afterEach, jest } from '@jest/globals';
 import fs from 'fs';
 import path from 'path';
+import os from 'os';
 import {
   createCsvToJsonStream,
   createCsvFileToJsonStream
@@ -9,7 +10,11 @@ import { createSchemaValidators } from '../src/utils/schema-validator';
 import { ValidationError, FileSystemError } from '../errors';
 
 describe('stream-csv-to-json additional coverage', () => {
-  const tempDir = path.join(__dirname, 'tmp-stream-csv');
+  let tempDir: string;
+
+  beforeEach(() => {
+    tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'jtcsv-stream-csv-'));
+  });
 
   afterEach(() => {
     if (fs.existsSync(tempDir)) {

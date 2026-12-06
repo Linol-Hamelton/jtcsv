@@ -1,6 +1,6 @@
 export interface SchemaRule {
   type?: string | string[];
-  required?: boolean;
+  required?: boolean | string[];
   min?: number;
   max?: number;
   pattern?: string | RegExp;
@@ -85,7 +85,7 @@ export function applySchemaValidationAsync(
   schema: string | Schema
 ): Promise<ApplySchemaValidationResult>;
 export function createValidationHooks(schema: Schema): any;
-export function checkType(value: any, rule: SchemaRule): boolean;
+export function checkType(value: any, type: string): boolean;
 export function createSchemaValidators(schema: Schema): Record<string, any>;
 
 declare const schemaValidator: {

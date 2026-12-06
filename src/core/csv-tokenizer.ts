@@ -63,47 +63,52 @@ export function parseCsvLine(
 
   const result: string[] = [];
   let currentField = '';
+  let segmentStart = 0;
   let inQuotes = false;
-  let escapeNext = false;
+  const finishField = () => {
+    const value = trim ? currentField.trim() : currentField;
+    // V8 can retain an entire upload through a short sliced field. Flatten a
+    // field-sized prefix before slicing so returned values own bounded storage.
+    result.push(value.length > 12 ? (' ' + value).slice(1) : value);
+    currentField = '';
+  };
 
   for (let i = 0; i < line.length; i++) {
     const char = line[i];
 
-    if (backslashEscapes) {
-      if (escapeNext) {
-        currentField += char;
-        escapeNext = false;
-        continue;
-      }
-      if (char === '\\') {
-        escapeNext = true;
-        continue;
-      }
+    if (backslashEscapes && char === '\\') {
+      currentField += line.slice(segmentStart, i);
+      currentField += i + 1 < line.length ? line[++i] : '\\';
+      segmentStart = i + 1;
+      continue;
     }
 
     if (!inQuotes && char === delimiter) {
-      result.push(trim ? currentField.trim() : currentField);
-      currentField = '';
+      currentField += line.slice(segmentStart, i);
+      finishField();
+      segmentStart = i + 1;
     } else if (!inQuotes && char === '"') {
+      currentField += line.slice(segmentStart, i);
+      segmentStart = i + 1;
       inQuotes = true;
     } else if (inQuotes && char === '"' && line[i + 1] === '"') {
       // A doubled quote is always an escaped quote. Closing the field when it
       // happened to end the line mis-parsed every record whose quoted value
       // ended with an escaped quote before a newline.
-      currentField += char;
+      currentField += line.slice(segmentStart, i + 1);
       i++;
+      segmentStart = i + 1;
     } else if (inQuotes && char === '"') {
+      currentField += line.slice(segmentStart, i);
+      segmentStart = i + 1;
       inQuotes = false;
-    } else {
-      currentField += char;
     }
   }
 
-  if (escapeNext) {
-    currentField += '\\';
-  }
-
-  result.push(trim ? currentField.trim() : currentField);
+  // Copy runs between syntax characters, not one concatenation node per code
+  // unit. Quotes and legacy backslash escapes still follow the same precedence.
+  currentField += line.slice(segmentStart);
+  finishField();
 
   if (inQuotes) {
     throw ParsingError.unclosedQuotes(

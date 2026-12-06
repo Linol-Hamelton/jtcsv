@@ -1,5 +1,5 @@
 # Express: CSV upload API
-Current version: 3.1.0
+Prepared for jtcsv 6.0 (check npm before installing)
 
 ## Problem
 Accept CSV uploads in an Express API and return JSON or NDJSON with solid error handling.

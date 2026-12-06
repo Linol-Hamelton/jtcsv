@@ -45,6 +45,12 @@ function validateInput(data: any[], options?: JsonToCsvOptions) {
   if (options && typeof options !== 'object') {
     throw new ConfigurationError('Options must be an object');
   }
+  if (Array.isArray(options)) {
+    throw new ConfigurationError('Options must be an object');
+  }
+  if (options?.includeHeaders !== undefined && typeof options.includeHeaders !== 'boolean') {
+    throw new ConfigurationError('includeHeaders must be a boolean');
+  }
   
   // Validate delimiter
   if (options?.delimiter && typeof options.delimiter !== 'string') {
@@ -62,19 +68,19 @@ function validateInput(data: any[], options?: JsonToCsvOptions) {
   
   // Validate maxRecords
   if (options && options.maxRecords !== undefined) {
-    if (typeof options.maxRecords !== 'number' || options.maxRecords <= 0) {
+    if (typeof options.maxRecords !== 'number' || Number.isNaN(options.maxRecords) || options.maxRecords <= 0) {
       throw new ConfigurationError('maxRecords must be a positive number');
     }
   }
 
   if (options?.memoryWarningThreshold !== undefined) {
-    if (typeof options.memoryWarningThreshold !== 'number' || options.memoryWarningThreshold <= 0) {
+    if (typeof options.memoryWarningThreshold !== 'number' || Number.isNaN(options.memoryWarningThreshold) || options.memoryWarningThreshold <= 0) {
       throw new ConfigurationError('memoryWarningThreshold must be a positive number');
     }
   }
 
   if (options?.memoryLimit !== undefined) {
-    if (typeof options.memoryLimit !== 'number') {
+    if (typeof options.memoryLimit !== 'number' || Number.isNaN(options.memoryLimit)) {
       throw new ConfigurationError('memoryLimit must be a number');
     }
     if (options.memoryLimit !== Infinity && options.memoryLimit <= 0) {
@@ -99,6 +105,21 @@ function validateInput(data: any[], options?: JsonToCsvOptions) {
   // Validate schema
   if (options?.schema && typeof options.schema !== 'object') {
     throw new ConfigurationError('schema must be an object');
+  }
+  if (options?.template !== undefined && (!options.template || typeof options.template !== 'object' || Array.isArray(options.template))) {
+    throw new ConfigurationError('template must be an object');
+  }
+  if (options?.flatten !== undefined && typeof options.flatten !== 'boolean') {
+    throw new ConfigurationError('flatten must be a boolean');
+  }
+  if (options?.flattenSeparator !== undefined && (typeof options.flattenSeparator !== 'string' || options.flattenSeparator.length === 0)) {
+    throw new ConfigurationError('flattenSeparator must be a non-empty string');
+  }
+  if (options?.flattenMaxDepth !== undefined && (!Number.isInteger(options.flattenMaxDepth) || options.flattenMaxDepth < 0)) {
+    throw new ConfigurationError('flattenMaxDepth must be a nonnegative integer');
+  }
+  if (options?.arrayHandling !== undefined && !['stringify', 'join', 'expand'].includes(options.arrayHandling)) {
+    throw new ConfigurationError('arrayHandling must be stringify, join or expand');
   }
   
   return true;
@@ -564,12 +585,16 @@ export function jsonToCsv(
     let reverseRenameMap: Record<string, string> | null = null;
     if (hasRenameMap) {
       headers = new Array(originalKeys.length);
-      reverseRenameMap = {};
+      const reverseMap: Record<string, string> = Object.create(null);
+      reverseRenameMap = reverseMap;
       for (let i = 0; i < originalKeys.length; i++) {
         const key = originalKeys[i];
-        const header = renameMap[key] || key;
+        const header = Object.prototype.hasOwnProperty.call(renameMap, key) ? renameMap[key] || key : key;
+        if (Object.prototype.hasOwnProperty.call(reverseMap, header)) {
+          throw new ConfigurationError(`renameMap produces duplicate CSV header "${header}"`);
+        }
         headers[i] = header;
-        reverseRenameMap[header] = key;
+        reverseMap[header] = key;
       }
     }
     
@@ -578,7 +603,7 @@ export function jsonToCsv(
     if (hasTemplate) {
       const templateKeys = Object.keys(template);
       const templateHeaders = hasRenameMap
-        ? templateKeys.map(key => renameMap[key] || key)
+        ? templateKeys.map(key => Object.prototype.hasOwnProperty.call(renameMap, key) ? renameMap[key] || key : key)
         : templateKeys;
       const templateHeaderSet = new Set(templateHeaders);
       const extraHeaders = [];
@@ -758,14 +783,14 @@ export async function jsonToCsvAsync(
   options: AsyncJsonToCsvOptions = {}
 ) {
   return safeExecuteAsync(async () => {
-    const { useWorkers = false, workerCount, chunkSize: _unusedChunkSize, onProgress: _unusedOnProgress, ...syncOptions } = options;
-    if (!useWorkers || !Array.isArray(data)) {
-      return jsonToCsv(data, syncOptions);
+    if (!options || typeof options !== 'object' || Array.isArray(options)) {
+      throw new ConfigurationError('Options must be an object');
     }
+    const { useWorkers = false, workerCount, chunkSize, onProgress, ...syncOptions } = options;
     return parallelJsonToCsv(
       data,
       syncOptions as Record<string, unknown>,
-      { concurrency: workerCount ?? 0 },
+      { useWorkers, concurrency: workerCount === undefined ? 0 : workerCount, chunkSize, onProgress },
        
       (input, opts) => jsonToCsv(input as any, opts as any)
     );

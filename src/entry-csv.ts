@@ -12,10 +12,10 @@ export {
   autoDetectDelimiter,
 } from '../csv-to-json';
 
-// Deprecated aliases — runtime-warn once, removed in jtcsv 5.0.
-/** @deprecated Use `readCsvAsJson()` instead. Removed in jtcsv 5.0. */
+// Deprecated aliases remain supported until a separately announced major.
+/** @deprecated Use `readCsvAsJson()` instead. */
 export const csvToJsonFile = deprecate(_readCsvAsJson, 'csvToJsonFile', 'readCsvAsJson');
-/** @deprecated Use `readCsvAsJsonSync()` instead. Removed in jtcsv 5.0. */
+/** @deprecated Use `readCsvAsJsonSync()` instead. */
 export const csvToJsonFileSync = deprecate(_readCsvAsJsonSync, 'csvToJsonFileSync', 'readCsvAsJsonSync');
 
 // Errors most callers need.

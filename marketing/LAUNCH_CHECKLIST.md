@@ -1,14 +1,18 @@
 # jtcsv launch checklist (Phase 6 W16)
 
+> Historical launch draft. The December 2026 audit supersedes its version,
+> metrics, package-availability, and provenance claims. Do not publish these
+> drafts verbatim. Use `JTCSV_perfection_checklist.md` and `docs/POSITIONING.md`
+> as the current evidence and re-run the release gates.
+
 The operator run-book for shipping the launch content set. Every step is
 opt-in for a human — the launch is operator-driven, not automated. Read the
 whole file once before T-14, then work top-to-bottom from there.
 
 Voice is locked in `docs/POSITIONING.md` (W3) and `docs/BRAND_KIT.md` (W15).
-The wedge sentence — `~18 KB gz tree-shakable subpath imports vs papaparse
-~35 KB minified — half the bundle for the same workhorse` — must appear
-unchanged across every surface. The Unicode arrow `JSON ↔ CSV` is the only
-allowed direction notation.
+Do not reuse the former "half the bundle" sentence: it compared gzip bytes
+with minified bytes. Compare the same artifact format and compression on both
+sides, and lead with verified user outcomes rather than unmeasured size wins.
 
 ## T-minus 14 days (pre-flight)
 
@@ -19,7 +23,7 @@ allowed direction notation.
 - [ ] Read all 5 launch-content drafts under marketing/ and edit voice per docs/BRAND_KIT.md.
 - [ ] Set canonical_url on dev.to drafts to the eventual jtcsv.dev/blog/<slug> URL.
 - [ ] Spot-check every draft for banned words (Complete, Powerful, Modern, Lightning-fast, Seamless, Cutting-edge, Robust, Cool, Awesome). Replace with numbers.
-- [ ] Verify every bundle-size mention says `~18 KB gz` — never bare `18 KB`, never `~18 KB minified`. Papaparse comparison must say `~35 KB minified`.
+- [ ] Re-measure bundle sizes with matching compression and include transitive chunks; do not compare jtcsv gzip with Papa Parse minified bytes.
 - [ ] Verify direction notation is `JSON ↔ CSV` (Unicode arrow) everywhere, never `CSV/JSON` or ASCII `<->`.
 - [ ] Verify subpath count reads `9 subpaths` and age reference (if used) reads `~5 months old`.
 - [ ] Confirm the codemod invocation example matches: `npx jtcsv-codemod papaparse 'src/**/*.{js,ts,tsx}'` (single-quoted glob).
@@ -146,7 +150,7 @@ the facts here AND the source files together — never just the copy.
 - Core version: `3.2.3` stable; `3.3.0-beta.0` staged on the npm `next` dist-tag.
 - Tests: `821 unit tests + 49 package tests = 870 total tests`.
 - Coverage: `~68% lines` (orange band, honest baseline).
-- Sigstore-signed provenance on every release ≥ 3.0.
+- Provenance is not confirmed for published 5.0.0; registry signatures alone do not prove build provenance.
 - SHA-pinned GitHub Actions (16 actions), Dependabot weekly, OpenSSF Scorecard nightly.
 - Three formats in one package — CSV, NDJSON, TSV — all first-class via subpath imports.
 - Worker threads (Node) opt-in via `useWorkers`; Web Workers (browser) via the `jtcsv-workers` subpath.

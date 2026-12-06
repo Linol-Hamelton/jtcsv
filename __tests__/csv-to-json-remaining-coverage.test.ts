@@ -62,7 +62,7 @@ describe('csv-to-json remaining coverage', () => {
 
     const hooks = {
       beforeConvert: (data) => data,
-      afterConvert: () => {},
+      afterConvert: (rows) => rows,
       perRow: (row, index) => ({ ...row, idx: index })
     };
 
@@ -71,7 +71,8 @@ describe('csv-to-json remaining coverage', () => {
       results.push(row);
     }
 
-    expect(seenOptions.forceEngine).toBe('STANDARD');
+    expect(iterateRows).not.toHaveBeenCalled();
+    expect(seenOptions).toBeUndefined();
     expect(results).toEqual([{ id: '1', idx: 0 }]);
   });
 });

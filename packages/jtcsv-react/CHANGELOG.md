@@ -1,5 +1,20 @@
 # jtcsv-react
 
+## 2.0.0
+
+Prepared locally; not yet published.
+
+### Major Changes
+
+- Require jtcsv ^6.0.0 while retaining React/react-dom ^18 || ^19.
+- Add typed `useCsvImport`: checked stream preview, diagnostics, progress,
+  cancellation/reset, external signals and latest-operation isolation.
+- Await completion/error observers and cancel pending callbacks on replacement
+  or unmount. Guard synchronous reentry through producer cleanup and StrictMode.
+- Suppress stale legacy upload results and support Enter/Space on CsvDropZone.
+- Verify TypeScript, actual CommonJS, SSR and mounted native-file workflows in
+  Chromium, Firefox and WebKit. Report data remains a bounded preview.
+
 ## 1.0.0
 
 ### Patch Changes

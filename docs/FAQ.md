@@ -19,34 +19,36 @@
 
 ### What is jtcsv?
 
-jtcsv is a complete JSON↔CSV bidirectional converter for Node.js and browsers. It provides:
-- Zero-dependency core
-- Streaming support for large files
-- CSV injection protection
-- TypeScript support
+jtcsv is a CSV↔JSON toolkit for Node.js and browsers. It provides:
+- No mandatory third-party runtime dependencies in core conversion
+- Streaming and incremental inspection for large inputs
+- CSV injection protection on writers
+- Native TypeScript declarations
 - NDJSON and TSV formats
-- Framework integrations (Express, Fastify, Next.js, etc.)
+- Optional framework, Excel and codemod packages
 
-### How does jtcsv compare to PapaParse?
+### How does jtcsv compare to Papa Parse?
 
-| Feature | jtcsv | PapaParse |
-|---------|-------|-----------|
-| CSV Injection Protection | Built-in (default) | Manual |
-| TypeScript | Native types | @types package |
-| Streaming Generation | Yes | No |
-| NDJSON Support | Yes | No |
-| RFC 4180 Compliance | Full | Partial |
-| Bundle Size | ~55KB | ~47KB |
+The contracts are different rather than one being universally better. JTCSV
+offers checked import diagnostics (`inspectCsv`), incremental universal
+inspection, CSV/NDJSON/TSV in one package and default-on formula protection for
+exports. Papa Parse has a longer production history, its own
+step/complete/worker contracts and an opt-in `escapeFormulae` export option.
 
-See [Migration Guide](./MIGRATION_PAPAPARSE.md) for detailed comparison.
+No fixed bundle or speed winner is claimed here. Compare the same output work,
+compression and transitive imports on the target workload; see
+[Benchmarks and limitations](/BENCHMARKS) and the
+[comparison guide](/COMPARISON). Compact arrays, object rows, automatic typing
+and validation perform different work.
 
 ### Is jtcsv production-ready?
 
-Yes. jtcsv has:
-- 555+ tests with 100% coverage
-- Used in production applications
-- Active maintenance
-- Semantic versioning
+It is used by external applications, has a release gate over installed tarballs
+and dependency audits, and is actively maintained. That is not a guarantee for
+every deployment: validate the exact release, supported Node/browser versions,
+your dialect/options and required business rules. The current repository has 91
+test suites and 2350 passing tests at the time of writing, plus browser and load
+gates; this is not "100% coverage" of every possible scenario.
 
 ---
 
@@ -64,7 +66,9 @@ pnpm add jtcsv
 
 ### What Node.js versions are supported?
 
-Node.js 12.0.0 and higher.
+Node.js 18.17.0 and higher. The same minimum applies to the prepared 6.0 release.
+Browser support is bounded by the browser worker/stream APIs you use; the
+universal `/import` entries have no Node or DOM requirement.
 
 ### How do I use jtcsv with ES Modules?
 
@@ -122,12 +126,15 @@ const data = csvToJson(csv, {
 jtcsv automatically detects delimiters by analyzing the first few lines:
 
 ```javascript
-// Auto-detection (default)
+// Auto-detection on the full parser (default)
 csvToJson(csv); // Detects , ; \t |
 
 // Specify delimiter explicitly
 csvToJson(csv, { delimiter: ';', autoDetect: false });
 ```
+
+`inspectCsv`/`inspectCsvStream` require an explicit delimiter; they intentionally
+do not guess from a sample. This keeps preview diagnostics deterministic.
 
 ### How do I handle CSV without headers?
 
@@ -136,15 +143,19 @@ const csv = `John,30,NYC
 Jane,25,LA`;
 
 const data = csvToJson(csv, { hasHeaders: false });
-// [['John', '30', 'NYC'], ['Jane', '25', 'LA']]
+// [{ column1: 'John', column2: '30', column3: 'NYC' }, ...]
 ```
+
+For arrays instead of objects, use the documented `fastPathMode: 'compact'`
+where supported. The default headerless contract is an object with generated
+`columnN` keys.
 
 ### How do I rename columns during parsing?
 
 ```javascript
 const data = csvToJson(csv, {
   renameMap: {
-    'Full Name': 'name',  // newKey: oldKey
+    'Full Name': 'name',  // original header -> output key
     'Years': 'age'
   }
 });
@@ -265,7 +276,12 @@ await streamJsonToCsv(input, output);
 
 ### What's the maximum file size jtcsv can handle?
 
-With streaming, jtcsv can process files of any size. Memory usage stays constant regardless of file size when using streams.
+With streaming and a consumer that respects backpressure, memory does not grow
+with total file size; it is bounded by the current record/chunk plus downstream
+buffers. Returning a full array still holds all rows. `inspectCsvStream` retains
+only a bounded preview/error set and the current record, but its input is still an
+upstream chunk and arbitrary producers can allocate large chunks. There is no
+universal "any file size" or fixed RSS guarantee.
 
 ---
 
@@ -273,15 +289,20 @@ With streaming, jtcsv can process files of any size. Memory usage stays constant
 
 ### What is CSV injection and how does jtcsv prevent it?
 
-CSV injection occurs when malicious formulas (starting with `=`, `+`, `-`, `@`) are executed when opening CSV in Excel. jtcsv prevents this by prefixing dangerous values:
+CSV injection is a **spreadsheet-export** threat: a cell beginning with a formula
+prefix can execute when a generated CSV is opened in Excel/Numbers. JTCSV writers
+neutralize recognized prefixes (`=`, `+`, `-`, `@`, tab/CR variants) by default.
 
 ```javascript
-// Enabled by default
-jsonToCsv(data, { preventCsvInjection: true });
-
-// Dangerous input: =HYPERLINK("http://evil.com")
-// Safe output: '=HYPERLINK("http://evil.com")
+// Export side: enabled by default.
+const safeCsv = jsonToCsv(data, { preventCsvInjection: true });
+// '=HYPERLINK("http://evil.com") becomes text rather than an active formula.
 ```
+
+Parsing arbitrary incoming CSV is not sanitization. Validate headers/rows,
+authorize access and apply business rules separately. The guard reduces a known
+export risk; it is not a guarantee for every spreadsheet application or formula
+syntax.
 
 ### How does path validation work?
 
@@ -294,22 +315,12 @@ await saveAsCsv(data, '../../../etc/passwd.csv');
 
 ### Is jtcsv RFC 4180 compliant?
 
-Yes, by default. jtcsv properly handles:
-- Quoted fields with commas
-- Escaped quotes (`""`)
-- Multiline values
-- CRLF line endings
-
-RFC 4180 defines no escape character, so a backslash is ordinary data: a path
-like `C:\Users\Ada` survives parsing intact. If your files come from a tool
-using the MySQL/Postgres convention, where a backslash escapes the character
-after it, pass `rfc4180Compliant: false` (or `--no-rfc4180` on the CLI) to read
-them that way. The same option picks CRLF versus LF when writing.
-
-Every engine applies the same rules — the fast path, the standard path,
-`csvToJsonAsync`, the streaming transform and the browser build — and
-`__tests__/engine-parity.test.ts` compares all five on every case to keep it
-that way.
+Yes for the documented dialect. The standard paths handle quoted commas, escaped
+double quotes, multiline values and CRLF/CR/LF. The fast path may safely fall back
+for quoted input. A backslash is ordinary RFC 4180 data; use
+`rfc4180Compliant: false` only for the legacy backslash dialect. Stream/browser
+helpers and ragged-row recovery have documented differences; do not assume every
+option is identical across every runtime path.
 
 ---
 
@@ -317,10 +328,12 @@ that way.
 
 ### How fast is jtcsv?
 
-- **CSV Parsing**: ~625,000 rows/sec (simple CSV)
-- **NDJSON**: ~80,000 objects/sec
-- **TSV**: ~59,524 objects/sec
-- **Delimiter Cache**: 3.67x speedup
+There is no universal throughput number. Measure the exact release and options
+on representative data. The bundled benchmark validates complete equivalent
+outputs in isolated processes; see [Benchmarks and limitations](/BENCHMARKS).
+Locally measured standard-path parsing improved after slice-based tokenization,
+but the benefit depends on dialect and fixture. Quoted multiline may choose the
+standard fallback, and memory is a separate property from speed.
 
 ### What is the Fast-Path engine?
 
@@ -414,29 +427,34 @@ import { csvToJson, jsonToCsv } from 'jtcsv/browser';
 
 ### Does jtcsv support Web Workers?
 
-Yes, for heavy processing:
+Yes, for heavy processing. JTCSV ships a worker pool and a deployable parser
+worker asset. The worker file must be publicly served; ESM applications should
+provide its URL explicitly.
 
 ```javascript
-// In worker
-import { csvToJson } from 'jtcsv/browser';
+import { createWorkerPool } from 'jtcsv/browser/workers';
 
-self.onmessage = (e) => {
-  const result = csvToJson(e.data.csv);
-  self.postMessage(result);
-};
+const pool = createWorkerPool({
+  workerScript: '/assets/csv-parser.worker.js',
+  workerCount: 2
+});
+const rows = await pool.exec('parseCSV', [csvText]);
+pool.terminate();
 ```
+
+Workers move work off the main thread but still buffer their input/result; this
+is not bounded-memory File streaming. See [Browser Workers](/BROWSER_WORKERS).
 
 ### How do I download CSV in the browser?
 
 ```javascript
-const csv = jsonToCsv(data);
-const blob = new Blob([csv], { type: 'text/csv' });
-const url = URL.createObjectURL(blob);
-const a = document.createElement('a');
-a.href = url;
-a.download = 'data.csv';
-a.click();
+import { downloadAsCsv } from 'jtcsv/browser';
+
+downloadAsCsv(data, 'data.csv');
 ```
+
+For formula-sensitive exports, keep the default writer protection enabled and do
+not treat the downloaded CSV as trusted input elsewhere.
 
 ---
 

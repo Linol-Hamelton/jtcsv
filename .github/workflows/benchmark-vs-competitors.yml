@@ -4,8 +4,9 @@ name: Benchmark vs competitors
 # on every push to main and on PRs that touch the parsing core. Results are:
 #  - Posted to the run's summary as a markdown table.
 #  - Saved to gh-pages via benchmark-action/github-action-benchmark, which
-#    auto-renders a chart at https://<owner>.github.io/jtcsv/dev/bench/.
-#  - Used as a regression gate on PRs (alert if a parser slows down >25%).
+#    auto-renders revision2 history at https://<owner>.github.io/jtcsv/dev/bench-v2/.
+#  - Correctness failures block the run; timing alerts are informational only.
+# Methodology v2 uses equivalent outputs and isolated parser/fixture processes.
 
 on:
   push:
@@ -38,6 +39,7 @@ jobs:
   benchmark:
     name: jtcsv vs papaparse / csv-parse / fast-csv
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5  # v4
 
@@ -53,6 +55,8 @@ jobs:
         run: npm run build
 
       - name: Run benchmarks
+        env:
+          BENCH_ITERS: '3'
         run: node --expose-gc scripts/bench-vs-competitors.js
 
       - name: Render results to job summary
@@ -60,7 +64,8 @@ jobs:
           {
             echo '## Benchmark results'
             echo ''
-            echo '`jtcsv` vs `papaparse` vs `csv-parse` vs `fast-csv` — CSV→JSON parse, median of 5 runs.'
+            echo 'Methodology v2: equivalent checked output, isolated processes; median of 3 runs.'
+            echo 'Process peak RSS includes runtime, input, warmup and retained results; see comparison.json.'
             echo ''
             node -e "
               const r = require('./benchmarks/results.json');
@@ -105,7 +110,7 @@ jobs:
           tool: 'customSmallerIsBetter'
           output-file-path: benchmarks/results.json
           gh-pages-branch: gh-pages
-          benchmark-data-dir-path: dev/bench
+          benchmark-data-dir-path: dev/bench-v2
           github-token: ${{ secrets.GITHUB_TOKEN }}
           auto-push: true
           alert-threshold: '125%'
@@ -117,5 +122,7 @@ jobs:
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1
         with:
           name: bench-results-${{ github.sha }}
-          path: benchmarks/results.json
+          path: |
+            benchmarks/results.json
+            benchmarks/comparison.json
           retention-days: 30

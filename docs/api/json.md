@@ -92,7 +92,7 @@ neutering the formula before Excel sees it.
 Opt-in worker-thread version. Same options as `jsonToCsv`, plus four async
 flags. Without `useWorkers: true`, this is just a microtask-deferred wrapper
 around the sync path — workers are not free, and the spawn cost only
-amortizes on large inputs (default threshold 5 000 rows).
+amortizes on large inputs (default threshold 20 000 rows).
 
 Signature:
 
@@ -111,6 +111,13 @@ Extra options on top of `JsonToCsvOptions`:
 | `workerCount` | `0` (auto: cores − 1)    | Worker count when `useWorkers: true`.    |
 | `chunkSize`   | _heuristic_              | Rows per worker chunk.                   |
 | `onProgress`  | `undefined`              | `({ processed, total, percentage })`.    |
+
+Options are validated on both the sequential and parallel route. `chunkSize`
+must be a positive safe integer and requires a supported parallel route; it
+throws rather than being ignored for small/heterogeneous/preprocessed input.
+Progress counts records; callbacks may return awaited promises. Sequential
+conversion emits terminal completion only; worker tasks emit monotonic completed
+counts. Callback failure rejects without replaying the conversion or observer.
 
 ```ts
 import { jsonToCsvAsync } from 'jtcsv/json';
@@ -294,19 +301,18 @@ console.log('wrote', abs);
 
 ### `saveAsJsonAsync(data, filePath, options?)`
 
-Worker-thread variant for API symmetry. Accepts `useWorkers`, `workerCount`,
-`chunkSize`, and `onProgress` on top of `SaveAsJsonOptions`. Today these are
-accepted but not yet exploited — `JSON.stringify` plus a single `writeFile`
-is I/O-bound, so workers don't pay off; the option surface is reserved for
-future streaming serialization. Behaviourally identical to `saveAsJson`.
+Compatibility helper for ordinary JSON file saving. It returns `Promise<void>`
+(unlike `saveAsJson`, which returns the path). `useWorkers: false` is accepted;
+`useWorkers: true`, `workerCount`, `chunkSize` and `onProgress` are rejected with
+`ConfigurationError` before writing. There is no worker serialization or progress
+implementation behind these options.
 
 ```ts
 import { saveAsJsonAsync } from 'jtcsv/json';
 
 await saveAsJsonAsync(rows, './out/users.json', {
   prettyPrint: true,
-  useWorkers: true, // accepted; routed through saveAsJson for now
-  onProgress: (p) => console.log(p.percentage),
+  useWorkers: false,
 });
 ```
 

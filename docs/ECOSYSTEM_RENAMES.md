@@ -5,6 +5,12 @@ description: Master plan for renaming @jtcsv/* sibling packages to unscoped jtcs
 
 # Ecosystem Renames — @jtcsv/* → jtcsv-*
 
+> **Historical migration plan.** It records earlier staging decisions, not
+> current npm availability, versions or operator authority. The prepared 6.0
+> inventory and publication order live in [`ECOSYSTEM.md`](/ECOSYSTEM) and
+> [`RELEASING.md`](https://github.com/Linol-Hamelton/jtcsv/blob/main/RELEASING.md).
+> Verify every package in the registry; a name listing is not proof of ownership.
+
 ## Why
 
 The `@jtcsv` npm scope is owned by an unrelated user. Attempts to publish under `@jtcsv/<name>` would fail (or, worse, succeed only if the squatter grants access). To ship the ecosystem without depending on a scope we don't control, every sibling package renames to the unscoped form `jtcsv-<segment>`.

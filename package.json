@@ -1,7 +1,7 @@
 {
   "name": "jtcsv",
-  "version": "5.0.0",
-  "description": "JSON ↔ CSV toolkit for Node.js and browser. ~18 KB gz core. Streaming, NDJSON/TSV, worker threads, TypeScript-native. Zero runtime deps in core.",
+  "version": "6.0.0",
+  "description": "CSV/JSON toolkit with checked imports, bounded stream previews, Node/browser APIs, NDJSON/TSV and spreadsheet-safe exports. No mandatory runtime dependencies in core.",
   "main": "dist/index.cjs.js",
   "module": "dist/index.mjs",
   "browser": "dist/jtcsv.umd.js",
@@ -22,6 +22,18 @@
       "require": "./dist/csv.cjs.js",
       "import": "./dist/csv.mjs",
       "default": "./dist/csv.cjs.js"
+    },
+    "./import": {
+      "types": "./dist/types/src/entry-import.d.ts",
+      "import": "./dist/import.mjs",
+      "require": "./dist/import.cjs.js",
+      "default": "./dist/import.mjs"
+    },
+    "./import/stream": {
+      "types": "./dist/types/src/entry-import-stream.d.ts",
+      "import": "./dist/import-stream.mjs",
+      "require": "./dist/import-stream.cjs.js",
+      "default": "./dist/import-stream.mjs"
     },
     "./json": {
       "types": "./dist/types/src/entry-json.d.ts",
@@ -66,6 +78,12 @@
       "import": "./dist/plugins.mjs",
       "default": "./dist/plugins.cjs.js"
     },
+    "./browser/workers": {
+      "types": "./dist/types/src/browser/extensions/workers.d.ts",
+      "import": "./dist/jtcsv-workers.mjs",
+      "default": "./dist/jtcsv-workers.mjs"
+    },
+    "./browser/csv-parser.worker.js": "./dist/csv-parser.worker.js",
     "./cli": {
       "require": "./dist/bin/jtcsv.js",
       "import": "./dist/bin/jtcsv.js",
@@ -107,19 +125,29 @@
     "lint:plugins": "eslint plugins/",
     "security-check": "npm audit",
     "sync:cli-version": "node scripts/sync-cli-version.js",
+    "verify:cli-version": "node scripts/sync-cli-version.js --check",
     "verify:changeset-ignore": "node scripts/verify-changeset-ignore.js",
     "audit:regex": "node scripts/audit-regex.js",
     "prerelease:check": "node scripts/prerelease-check.js",
     "verify:release": "node scripts/verify-release.js",
-    "prepublishOnly": "npm run sync:cli-version && npm run verify:changeset-ignore && npm run audit:regex && npm run prerelease:check && npm run test:unit && npm run tsc:check && npm run tsc:check-strict:count && npm run build && npm run size && eslint index.ts json-to-csv.ts csv-to-json.ts errors.ts stream-json-to-csv.ts stream-csv-to-json.ts json-save.ts",
+    "release:prepare": "node scripts/prepare-npm-release.js",
+    "release:registry": "node scripts/check-release-dependencies.js",
+    "verify:packages": "node scripts/verify-installed-packages.js",
+    "verify:build": "node scripts/verify-build-artifacts.js",
+    "verify:excel-backport": "node scripts/verify-excel-backport.js",
+    "test:types:built": "node scripts/run-type-tests.js",
+    "prepublishOnly": "npm run verify:build && npm run verify:cli-version && npm run verify:changeset-ignore && npm run audit:regex && npm run prerelease:check && npm run tsc:check && npm run tsc:check-strict:count && npm run test:unit && npm run test:packages && npm run test:types:built && npm run verify:packages -- --audit && npm run size && eslint index.ts json-to-csv.ts csv-to-json.ts errors.ts stream-json-to-csv.ts stream-csv-to-json.ts json-save.ts",
     "tui": "node packages/jtcsv-tui/bin/jtcsv-tui.js",
     "cli": "node dist/bin/jtcsv.js",
-    "build": "npm run clean && npm run tsc:build && rollup -c rollup.config.mjs",
+    "build": "npm run sync:cli-version && npm run clean && npm run tsc:build && rollup -c rollup.config.mjs && node scripts/verify-build-artifacts.js --record",
     "build:watch": "rollup -c rollup.config.mjs -w",
-    "build:prod": "npm run clean && npm run tsc:build && cross-env NODE_ENV=production rollup -c rollup.config.mjs",
+    "build:prod": "npm run sync:cli-version && npm run clean && npm run tsc:build && cross-env NODE_ENV=production rollup -c rollup.config.mjs && node scripts/verify-build-artifacts.js --record",
     "clean": "rimraf dist",
     "dev": "cross-env NODE_ENV=development rollup -c rollup.config.mjs -w",
     "verify:browser": "node scripts/verify-browser-build.js",
+    "verify:browser:real": "node scripts/verify-real-browser.js",
+    "verify:import:load": "node scripts/verify-import-load.js",
+    "verify:p1": "npm run verify:build && npm run verify:import:load && npm run verify:browser:real && npm run verify:packages -- --audit --frameworks=react19-vue35 && npm run verify:build",
     "verify:esm": "node scripts/verify-esm-bundles.js",
     "demo": "npm run build && node dist/run-demo.js",
     "demo:web": "cd demo && npm run dev",
@@ -145,7 +173,8 @@
     "site:preview": "vitepress preview docs",
     "examples:smoke": "node scripts/run-examples.js",
     "fuzz:replay": "node scripts/fuzz-replay.js",
-    "test:packages": "npm test --workspace packages/jtcsv-codemod && npm test --workspace packages/jtcsv-excel && npm test --workspace packages/jtcsv-react && npm test --workspace packages/jtcsv-vue",
+    "test:packages": "npm run tsc:packages && npm test --workspace packages/jtcsv-exceljs && npm test --workspace packages/jtcsv-codemod && npm test --workspace packages/jtcsv-excel && npm test --workspace packages/jtcsv-react && npm test --workspace packages/jtcsv-vue",
+    "tsc:packages": "tsc --noEmit --strict --project packages/jtcsv-react/tsconfig.json && tsc --noEmit --strict --project packages/jtcsv-vue/tsconfig.json",
     "test:all": "npm run test:unit && npm run test:packages",
     "tsc": "tsc",
     "tsc:dev": "tsc --project tsconfig.dev.json",
@@ -167,11 +196,11 @@
     "changeset:status": "changeset status",
     "release:version": "changeset version",
     "release:version:beta": "changeset version",
-    "release:publish": "npm run build && changeset publish",
-    "release:publish:beta": "changeset publish --tag next",
+    "release:publish": "npm run prerelease:check -- --channel=stable && npm run release:registry && npm run build && npm run verify:p1 && npm run test:packages && npm run test:types && npm run verify:packages -- --audit && changeset publish",
+    "release:publish:beta": "npm run prerelease:check -- --channel=next && npm run release:registry && npm run build && npm run verify:p1 && npm run test:packages && npm run test:types && npm run verify:packages -- --audit && changeset publish",
     "release:publish:signed": "cross-env NPM_CONFIG_PROVENANCE=true npm run release:publish",
     "release:publish:local": "cross-env NPM_CONFIG_PROVENANCE=false npm run release:publish",
-    "prepare": "husky"
+    "prepare": "node scripts/prepare-hooks.js"
   },
   "keywords": [
     "json",
@@ -231,11 +260,12 @@
   "bugs": {
     "url": "https://github.com/Linol-Hamelton/jtcsv/issues"
   },
-  "homepage": "https://github.com/Linol-Hamelton/jtcsv#readme",
+  "homepage": "https://jtcsv.online/",
   "engines": {
     "node": ">=18.17.0"
   },
   "files": [
+    "scripts/prepare-hooks.js",
     "dist/**/*.js",
     "dist/**/*.mjs",
     "dist/types/**/*.d.ts",
@@ -249,7 +279,7 @@
     "CHANGELOG.md"
   ],
   "optionalDependencies": {
-    "glob": "^11.0.0"
+    "tinyglobby": "^0.2.17"
   },
   "devDependencies": {
     "@babel/core": "^7.26.0",
@@ -283,6 +313,7 @@
     "jest": "^29.7.0",
     "jest-environment-jsdom": "^29.7.0",
     "papaparse": "5.5.3",
+    "playwright": "1.58.2",
     "rimraf": "6.1.3",
     "rollup": "^4.30.0",
     "safe-regex2": "5.1.1",
@@ -304,6 +335,7 @@
     ".",
     "packages/jtcsv-codemod",
     "packages/jtcsv-excel",
+    "packages/jtcsv-exceljs",
     "packages/jtcsv-react",
     "packages/jtcsv-vue",
     "packages/jtcsv-tui",
@@ -315,6 +347,18 @@
     "plugins/nestjs"
   ],
   "size-limit": [
+    {
+      "name": "jtcsv/import/stream (universal, gz)",
+      "path": "dist/import-stream.mjs",
+      "limit": "8 KB",
+      "brotli": false
+    },
+    {
+      "name": "jtcsv/import (universal, gz)",
+      "path": "dist/import.mjs",
+      "limit": "6 KB",
+      "brotli": false
+    },
     {
       "name": "jtcsv/csv (entry, gz)",
       "path": "dist/csv.mjs",

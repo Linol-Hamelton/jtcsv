@@ -8,7 +8,7 @@ export type AnyArray = any[];
 
 // JSON to CSV интерфейсы
 export interface JsonToCsvOptions {
-  /** CSV delimiter (default: ';') */
+  /** CSV delimiter (default: ',') */
   delimiter?: string;
   /** Include headers row (default: true) */
   includeHeaders?: boolean;
@@ -30,17 +30,17 @@ export interface JsonToCsvOptions {
    * where a backslash escapes the character after it.
    */
   rfc4180Compliant?: boolean;
-  /** Normalize excessive quotes in JSON string values before CSV export (default: true) */
+  /** Normalize excessive quotes before CSV export (default: false in Node.js, true in the browser) */
   normalizeQuotes?: boolean;
   /** JSON schema for data validation and formatting */
   schema?: Record<string, any>;
-  /** Whether to flatten nested objects into dot notation keys */
+  /** Whether to flatten nested objects into dot notation keys (default: false) */
   flatten?: boolean;
-  /** Separator for flattened keys (e.g., 'user.name' with '.') */
+  /** Separator for flattened keys (default: '.') */
   flattenSeparator?: string;
-  /** Maximum depth for flattening nested objects */
+  /** Maximum flattening depth (default: 3 for batch conversion, 5 for Node.js streams) */
   flattenMaxDepth?: number;
-  /** How to handle arrays ('stringify', 'join', 'expand') */
+  /** How to handle arrays (default: 'stringify') */
   arrayHandling?: 'stringify' | 'join' | 'expand';
   /** Warn when record count exceeds this threshold (default: 1000000) */
   memoryWarningThreshold?: number;
@@ -55,6 +55,8 @@ export interface SaveAsCsvOptions extends JsonToCsvOptions {
 
 // CSV to JSON интерфейсы
 export interface CsvToJsonOptions {
+  /** Reject duplicate effective headers and rows with missing or extra fields (default: false). */
+  strict?: boolean;
   /** CSV delimiter (default: auto-detected) */
   delimiter?: string;
   /** Auto-detect delimiter if not specified (default: true) */
@@ -63,7 +65,7 @@ export interface CsvToJsonOptions {
   candidates?: string[];
   /** Whether CSV has headers row (default: true) */
   hasHeaders?: boolean;
-  /** Map for renaming column headers { newKey: oldKey } */
+  /** Map for renaming column headers { oldKey: newKey } */
   renameMap?: Record<string, string>;
   /** Trim whitespace from values (default: true) */
   trim?: boolean;
@@ -115,9 +117,9 @@ export interface CsvToJsonOptions {
   memoryWarningThreshold?: number;
   /** Safety limit for in-memory conversion (default: 5000000). Set to Infinity to disable. */
   memoryLimit?: number;
-  /** Attempt to repair shifted rows with trailing empty fields (default: true) */
+  /** Attempt to repair shifted rows with trailing empty fields (default: false) */
   repairRowShifts?: boolean;
-  /** Normalize excessive quotes in parsed fields (default: true) */
+  /** Normalize excessive quotes in parsed fields (default: false) */
   normalizeQuotes?: boolean;
 }
 
@@ -135,7 +137,7 @@ export interface JsonToCsvStreamOptions extends JsonToCsvOptions {
   transform?: (row: Record<string, any>) => Record<string, any>;
   /** JSON schema for validation and formatting */
   schema?: Record<string, any>;
-  /** Add UTF-8 BOM for Excel compatibility (default: true) */
+  /** Add UTF-8 BOM for Excel compatibility (default: false) */
   addBOM?: boolean;
 }
 
@@ -212,25 +214,23 @@ export interface TsvOptions {
 }
 
 export interface TsvValidationResult {
-  /** Whether the content is valid TSV */
-  isValid: boolean;
-  /** Number of rows detected */
-  rowCount: number;
-  /** Number of columns (if consistent) */
-  columnCount?: number;
+  valid: boolean;
+  stats?: {
+    totalLines: number;
+    totalColumns: number;
+    minColumns: number;
+    maxColumns: number;
+    consistentColumns: boolean;
+  };
+  errors?: Array<{ line?: number; error: string; fields?: number[]; details?: unknown }>;
   /** Error message if invalid */
   error?: string;
-  /** Line number where error occurred */
-  errorLine?: number;
+  details?: Record<string, unknown>;
 }
 
 export interface ValidateTsvOptions {
-  /** Maximum number of rows to check */
-  maxRows?: number;
-  /** Whether to check for consistent column count */
-  checkConsistency?: boolean;
-  /** Whether to validate TSV format strictly */
-  strict?: boolean;
+  requireConsistentColumns?: boolean;
+  disallowEmptyFields?: boolean;
 }
 
 // Worker интерфейсы для многопоточной обработки
@@ -261,25 +261,25 @@ export interface WorkerPoolStats {
 
 // Асинхронные интерфейсы
 export interface AsyncJsonToCsvOptions extends JsonToCsvOptions {
-  /** Use worker threads for processing (default: auto-detect based on data size) */
+  /** Opt in to worker threads for sufficiently large inputs (default: false) */
   useWorkers?: boolean;
-  /** Number of worker threads to use (default: CPU cores - 1) */
+  /** Worker count; 0 selects available parallelism minus one, minimum 1 (default: 0) */
   workerCount?: number;
-  /** Size of data chunks for parallel processing */
+  /** Target records per worker task; requires a supported parallel batch conversion. */
   chunkSize?: number;
-  /** Progress callback function */
-  onProgress?: (progress: { processed: number; total: number; percentage: number }) => void;
+  /** Completed record count; sequential conversion reports a terminal event only. */
+  onProgress?: (progress: { processed: number; total: number; percentage: number }) => void | Promise<void>;
 }
 
 export interface AsyncCsvToJsonOptions extends CsvToJsonOptions {
-  /** Use worker threads for processing (default: auto-detect based on data size) */
+  /** Opt in to worker threads for sufficiently large inputs (default: false) */
   useWorkers?: boolean;
-  /** Number of worker threads to use (default: CPU cores - 1) */
+  /** Worker count; 0 selects available parallelism minus one, minimum 1 (default: 0) */
   workerCount?: number;
-  /** Size of data chunks for parallel processing */
+  /** Target UTF-8 bytes per worker task, rounded to CSV record boundaries; requires a supported parallel conversion. */
   chunkSize?: number;
-  /** Progress callback function */
-  onProgress?: (progress: { processed: number; total: number; percentage: number }) => void;
+  /** Completed original UTF-8 input bytes; sequential conversion reports a terminal event only. */
+  onProgress?: (progress: { processed: number; total: number; percentage: number }) => void | Promise<void>;
 }
 
 // Утилитарные типы

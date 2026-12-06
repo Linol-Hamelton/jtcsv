@@ -1,8 +1,312 @@
 # JTCSV — План развития
 
-**Версия документа**: 2.0
-**Обновлён**: 4 мая 2026
-**Целевая версия проекта**: 4.0.0 (Q3 2026)
+**Версия документа**: 4.0
+**Обновлён**: 6 декабря 2026
+**Опубликованная версия**: 5.0.0 (npm, 4 сентября 2026)
+**Подготовленная версия**: core6.0.0, codemod0.3.0, engine4.4.0,
+Excel4.0.0, React/Vue2.0.0 (локальные tarball, не опубликованы)
+
+## Актуальные Приоритеты
+
+Этот раздел заменяет приоритеты, даты и утверждения о готовности ниже.
+Предыдущий план сохранён как история, а не как проверенный статус продукта.
+Подготовлен major6.0.0: исправления публичных типов, отказ от ранее игнорируемых
+опций и изменения companion dependencies требуют явной миграции, а не скрытого
+patchрелиза. Никакой package не публикуется без отдельного поручения.
+
+### Проверенные Сигналы Спроса
+
+- npm downloads: сентябрь 1 346, октябрь 2 854, ноябрь 4 225. Последняя полная
+  неделя, 23–29 ноября: 736 против 1 211 за 16–22 ноября (−39,2%). Это
+  краткосрочное падение после роста, а не доказанная потеря рынка. Скачивания
+  включают CI, автоматизацию и повторные установки, не только пользователей.
+- В GitHub code search найден один подтверждённый внешний потребитель:
+  [open-minesweeper](https://github.com/eee555/open-minesweeper/blob/a8c9092a3e27ab52fb0ff584d850272ce7e5b816/front_end/src/components/widgets/DataExporter.vue).
+  Его Vue-приложение использует `jtcsv/browser` для CSV-экспорта.
+- В [описании импорта того же проекта](https://github.com/eee555/open-minesweeper/blob/a8c9092a3e27ab52fb0ff584d850272ce7e5b816/front_end/src/views/UserView/README.md)
+  прямо объяснён выбор Papa Parse: повторяющиеся заголовки перезаписываются,
+  лишние поля теряются, недостающие не дают структурированной ошибки.
+  Это подтверждённый сценарий, но не репрезентативный опрос рынка.
+- GitHub Issues пуст; большинство PR посвящены обновлению зависимостей.
+  deps.dev сообщает 0 npm dependents: это не учитывает приватные приложения
+  и не опровергает найденного потребителя. Покрытие публичного поиска ограничено.
+
+Источники метрик, проверены 05.12.2026:
+[npm registry](https://registry.npmjs.org/jtcsv/latest),
+[npm downloads API](https://api.npmjs.org/downloads/range/2026-01-20:2026-12-04/jtcsv),
+[GitHub](https://github.com/Linol-Hamelton/jtcsv),
+[deps.dev](https://deps.dev/_/s/npm/p/jtcsv/v/5.0.0/dependents).
+
+### Порядок Работ
+
+| Приоритет | Работа | Критерий готовности |
+|---|---|---|
+| P0 | Не терять данные в Node streams и workers | Побайтовый UTF-8, BOM, CRLF/CR, отсутствие финального LF, неоднородные объекты и глобальные лимиты покрыты регрессиями |
+| P0 | Устранить обход CSV injection protection в browser stream writer | Защита применяется до CSV quoting; формулы с запятыми, кавычками и переводами строк проверены |
+| P0 | Исправить CLI streaming и npm dependency tree | Один CSV-парсер, корректный JSON output, лимиты работают, consumer production audit не содержит известной уязвимой glob-цепочки |
+| P1 | Строгий импорт без молчаливой потери полей | Opt-in `strict: true`: duplicate effective headers, лишние и недостающие поля дают ParsingError; старые defaults сохранены |
+| P1 | Доверять опубликованному API | Async API и актуальные опции присутствуют в .d.ts; browser worker asset включён в пакет и проверяется release gate |
+| P1 | Согласовать контракт между runtime-путями | Parity tests включают CLI, настоящие workers и browser streams, не только batch API |
+| P1 | Исправить фактически игнорируемую batch schema-validation | Невалидная строка отвергается одинаково в Node batch/iterator/stream; required columns проверяются явно; validator не подменяется молчаливым no-op |
+| P1 | Диагностика импорта для UI | Первый этап реализован: `inspectCsv`/`jtcsv/import`, bounded preview/errors, raw cells, required effective columns и diagnostics; дальнейшие UI/File-streaming отдельные этапы |
+| P1 | Настоящая потоковая проверка File/CSV | Реализован `inspectCsvStream`: File/Blob/Web/AsyncIterable, инкрементальный UTF-8/scanner, cancellation/backpressure, bounded preview; дальнейшие browser load/soak отдельный этап |
+| P2 | Достоверные релизы и onboarding | Installed-tarball smoke, type tests, рабочие examples; npm version соответствует GitHub Release; provenance проверяется по attestations |
+
+Не начинать новые framework wrappers, новые форматы или переписывание parser
+ради скорости до стабилизации этих сценариев. Не удалять legacy aliases
+без отдельной политики миграции. Не обновлять все devDependencies на major
+автоматически: сначала runtime compatibility и воспроизводимый CI.
+
+### Оставшийся Технический Долг
+
+- В старом плане canonicalization помечена «не начато», хотя aliases уже
+  реализованы. Обещание удалить их в 5.0 не выполнено; исправить политику,
+  а не удалять shipped API задним числом.
+- Browser File helpers полностью буферизуют файл; schema там явно отвергается,
+  hooks/error recovery поддержаны. Настоящее incremental File streaming — P1.
+- Node schema batch/iterator/stream, async progress/chunks, encoding helper,
+  ошибочные return types и browser worker lifecycle/cache исправлены в P0.
+  Неподдержанные известные режимы явно отвергаются, см. таблицу README.
+- Dependency-блокер Excel закрыт локальным security-backport `jtcsv-exceljs`:
+  official source175files с pinned integrity/license, пять reviewed patches,
+  ZIP adapter на yazl3.3.1, crypto.randomUUID, patched tmp0.2.7. Шесть реальных
+  installed tarball проходят strict production audit0 без overrides/исключений.
+  Новый engine не опубликован; его последующее сопровождение и release ownership
+  теперь явная ответственность проекта. Детали совместимости — `RELEASING.md`.
+- Browser export normalization по умолчанию отличается от Node; менять это
+  только с явно протестированной совместимостью.
+- Четыре старых embeds исправлены и включены в21example smoke set; опубликованный
+  docsсайт включает те же проверяемые sourceblocks. Остальные непроверенные
+  исторические marketing snippets не являются частью runtimeконтракта.
+- `verify-release` теперь postpublish точная проверка packedcontents/modes,
+  integrity и npmregistry ECDSAsignatures, а не shapecheck. Обязательный
+  `verify:packages` отдельно устанавливает реальные шесть tarball и проверяет
+  runtime/types/CLI/integrations без workspace links.
+- Core lint gate проходит, но расширенный lint для CLI и служебных scripts
+  выявляет накопленные ошибки стиля и типов. Monorepo audit также содержит
+  уязвимости dev/private workspace-зависимостей; consumer audit опубликованного
+  core нужно измерять отдельно, не скрывать первое результатом второго.
+- Маркетинговое «half the bytes» сравнивало gzip jtcsv с minified Papa Parse.
+  Не использовать это утверждение. Registry signatures не являются provenance.
+
+### Измерение Результата
+
+Сравнивать полные 4-недельные окна, отдельно от дня релиза. Следить за
+подтверждёнными интеграциями, успешным импортом/экспортом реальных fixtures,
+числом дефектов потери данных, consumer-install/type smoke и временем решения
+ошибок. Не обещать рост скачиваний как следствие одного технического релиза.
+
+### Проверка До Закрытия P0
+
+Локально, Node 24.20.0 / Windows, 05.12.2026:
+
+- `npm run build`, `npm run test:ci -- --runInBand`: 58 suites,
+  1 212 passed, 1 существующий todo.
+- `npm run test:packages`: codemod 21, Excel 10, React 10, Vue 8 тестов прошли.
+- `npm run test:types`, source typecheck и strict ratchet: 0 strict errors.
+- `npm run test:coverage:entry`: 79,43% lines для семи root entry modules;
+  это не покрытие всего monorepo и не гарантия всех browser-путей.
+- Browser artifact gate проверяет 6 assets, реальный worker без SAB и
+  formula-safe streaming. ESM gate проверяет 18 bundles и file/worker smoke.
+- Чистый tarball установлен во внешний consumer sandbox: CJS/ESM exports,
+  CLI, UTF-8 streams, strict imports, browser worker и TypeScript fixture
+  проверены. Consumer core-only `npm audit --omit=dev`: 0 vulnerabilities;
+  это НЕ полный audit companion/peer dependency closure, см. P0 ниже.
+- Bundle budgets проходят: browser ESM 18,3 KB gzip, CSV subpath с shared
+  chunks 19,2 KB gzip. Benchmark superiority заново не измерялась.
+
+Изменения локальные, версия не повышалась, публикация в npm/GitHub не
+выполнялась. Длительные load/soak/performance, реальные браузеры и полный
+расширенный lint не сертифицированы этим прогоном.
+
+### Закрытие P0
+
+Подтверждённые P0 исправлены в локальном коде; результаты и ограничения
+зафиксированы в `audit.md`. Финальный CI/coverage:73 suites /1 835passed /1todo,
+entry lines79,97%; types/strict0/core lint,15examples и sitebuild проходят.
+Полный CI выполнен на реальных Node18.17 и24.20; focused security/worker и ESM
+проверки — на20.19/22.14. Engine suite61tests (с baseline и ZIP64stress) проходит
+наNode18; штатный test:packages включает59enginepassed/2opt-in skips +49existing.
+Все6installed artifacts, CJS/ESM/CLI/workers/React/Vue/Excel+rawstream/types,
+packed source provenance и strict production audit проходят наNode18/npm9.
+DNS системного resolver временно не разрешал registry.npmjs.org: для успешной
+сетевой перепроверки использовался краткоживущий per-process DNS lookup с
+публично подтверждённым адресом, прежним HTTPS hostname/TLS и auditendpoint.
+Настройки ОС, registryURL и auditpolicy не изменялись. Офлайн artifacts gate
+также проходит независимо от DNS; audit никогда не заменяется cached result.
+Исправлена найденная независимым review гонка publish-hooks: нет повторной
+очистки/сборки общего dist, verify:build проверяет хеши исходников и артефактов.
+Installed gate проверяет неизменность сборки до и после consumer tests.
+Параллельные прогоны используют изолированные временные файлы. Новый regexgate
+AST-based/failclosed, callerpatterns с25msdeadline/4096codeunits не блокируют
+процесс. Schema null/array/fail-open и async1001workers заглушка исправлены.
+Node artifacts компактизированы с ограниченными safe local simplifications,
+без unsafe transforms/mangling; size budgets не повышены.
+Gate размера теперь учитывает minified imports, re-exports и sibling chunks:
+full Node34,0KB, browser20,0KB, CSV22,0KB, JSON14,9KB gzip (с transitive imports).
+Публикации/коммиты не выполнялись, старые packageversions пока не повышены.
+Первый release нового engine и adapter требует отдельного поручения и проверки
+порядка dependency publication; локальный tarball не равен опубликованному пакету.
+
+### Первый Этап P1
+
+После прохождения P0 audited prepublish реализован `inspectCsv`: shared
+Node/browser-safe API из `jtcsv/import`, также exported rootNode; типы,
+официальный пример, VMбезNode/DOM, installedCJS/ESM/NodeNext checks.
+Сохраняет raw cells/leadingzeroIDs, проверяет canonical requiredcolumns и header
+collisions, собирает bounded diagnostics, не пытается resync после brokenquote.
+Чётко отделены полныйscan и retainedpreview: `data` НЕ весь набор импортируемых
+строк; complete/truncation flags обязательны. Новая standaloneстоимость3,9KB
+gzip, текущие budgets других entrypoints не повышались.
+75suites/1886passed/1todo;49sourceinspector tests,92focusedNode18tests,
+types/strict0/scopedlint, шестнадцатый example,8browserassets/19ESMbundles,
+6installedartifacts и audit0 проходят. Настоящий prepublishOnly повторно прошёл.
+Остальное P1: incrementalFile/WebStreams/cancel/backpressure, UIadapter recipes,
+realbrowser+load/soak и дальнейшее userfeedback. Этот этап не выдаётся за весь P1.
+
+### Второй Этап P1 (06.12.2026)
+
+`inspectCsvStream` из `jtcsv/import/stream` и Node root выполняет настоящую
+incremental inspection: File/Blob slices default64KiB, WebReadableStream и
+AsyncIterable/NodeReadable, UTF-8decoder с fatal malformedbytes, общий scanner
+со syncAPI. Никаких обязательных npmdependencies/DOM/Nodeimports у universalentry.
+Awaited progress, AbortSignal, cleanup/releaseLock/return, timer yields и source
+backpressure проверены, ошибки callback/producer/cleanup не теряются и не
+объявляются terminalsuccess. Старые bufferedhelpers не переименованы в streaming.
+
+Исправлен воспроизведённый memoryamplification trim:false: flatblocks вместо
+percharacter ropes. Heap128MiB childtests с двумя одновременно сохранёнными
+report20x1MiB проходят Node18/24; absoluteheap/RSS ceiling не заявляется.
+Независимый review обнаружил immediateNodeabort unhandleddestroyerror и done
+до cleanup — оба исправлены с process/errorordering regressions.
+
+Финал:78suites/1989passed/1todo наNode18.17 И24.20,154focusedimporttests,
+entrylines79,99%,17examples,site,strict0/types/lint,10browserassets/20ESMbundles.
+Шестьinstalledtarball+audit0 проходят наNode18/npm9 И Node24; настоящий
+prepublishOnly проходит. Standalone stream6,9KB/sync4,6KB gzip, browsermain20KB
+не вырос; все existingbudgets прежние. API возвращает boundedpreview, не весь
+importeddata; memory зависит также от producerchunk и настроек quotas.
+RemainingP1: realbrowser/load/soak, UIadapterflows и userfeedback/realisticfixtures.
+
+### Третий Этап P1 (06.12.2026)
+
+Закрыты текущие технические UI/import иbrowser/load задачи. React/Vue получили
+headlessuseCsvImport с File/streampreview/errors/progress/cancel/reset/latestwins
+и scope/unmountcleanup. React110tests/Vue88tests проверяют TS И actualCJS;
+исправлены pendingcallbackcancel, staleupload, directivebinding/keyboard,
+Reactabortreentry и Vuesyncwatcherreset reentrancy. Runtime19React и minimum
+patchedVue3.5.42 подтверждены externalinstalledtypes/runtime/audit0 отдельно
+от React18workspace. Vue3.3не поддерживается после обнаруженной HIGH SSRadvisory;
+peerfloor^3.5.42 — явная breakingrestriction, не тихое auditисключение.
+
+Actual Chromium145/Firefox146/WebKit26 прошли42cases/666assertions безconsole/
+pageerrors. Проверяются realFile/UTF8/quoting, limits, timerabort, UIresponsiveness,
+nativeWorkers и mountedReact/Vueflows. Browserfixture memorybundle не меняетdist.
+DevtoolPlaywrightpinned1.58.2 совместимNode18; обязательныхcoredeps не добавлено.
+Loadgate128MiBinput/1491307records/600aborts под heap128MiB проходит;
+два20x1MiBreports удерживают~65MiBheap, postwarmupdrift<1MiB, ресурсы очищаются.
+Это boundedregression, не бесконечныйsoak и не RSSceiling/throughputclaim.
+
+CI иexplicitrelease включают verify:p1 (fingerprints/load/3browsers/alternate
+frameworksaudit/fingerprints). Prepublish сохраняет независимый unit/types/
+installedauditgate без автоматической загрузкиbrowserбинарников.
+Финальные corechecks:80suites/2032passed/1todo, entrylines79,99%;110React+
+88Vue, strictpackages включён в обязательный test:packages. Два peerprofiles
+runtime/types/audit0,17examples/site, реальные3browser/loadgates проходят.
+Оставшиеся реальные ограничения не объявляются выполненными: userfeedback,
+customerfixtures, physical/mobiledevicecoverage, deployment-specificlongsoak.
+Технический P1 завершён в проверенной области; ограничения userfeedback/physical
+devices не выдаются за проверенные сценарии. После этого начат только bounded
+P2-baseline, без расширения форматов или speculative parserrewrite.
+Ничего не опубликовано, версии не повышены.
+
+### Первый Этап P2: Сопоставимые Измерения
+
+Competitivebenchmark revision2 исправляет unmatched compact/coercing сравнения:
+plain/quotedUnicode-multiline/wide-empty fixtures, одинаковые objectrows и
+timedempty-to-null projection, noautotyping/no trim. Каждый результат проверяется
+полностью и SHA256; свежий child на parser/fixture/size, rawsamples, GC, versions,
+buildhashes и whole-process peakRSS. Quick10k и измеренный100k/3iterations проходят.
+33tests проверяют contracts/failures; workflow history теперь dev/bench-v2.
+
+Baseline100k наNode24/Windows/Ryzen5950X показал пользу fastPath наplain/wide,
+но неquotedmultiline; Papaбыстрее наquotedfixture. Не объявлять общий ranking:
+rawmetadata и таблица есть в audit.md, подробности в benchmarks/comparison.json.
+Memorypeak включает fixture/expected/result/runtime, не только parserallocation.
+
+Найденный benchmark'ом реальный дефект исправлен перед измерением: batch/iterator
+больше не заменяют quotedCRLF/CR наLF. Добавлены roundtrip/strict/fast/async/
+installedconsumer регрессии, revisedfixture проверяет embeddedLF И CRLF.
+
+После исправления:81suites/2069passed/1todo, entrylines80.03%,React110/Vue88,
+strict0/types/lint,17examples/site,42browsercases/666assertions,load и audit0
+проходят. Настоящие prepublishOnly/verify:p1 прошли полностью; confirmedP0/P1
+регрессий не найдено. Следующий P2: профилирование quotedpath на representative
+fixtures с неизменностью результатов/diagnostics; не менять defaults ради числа.
+
+### Второй Этап P2: Profile-Driven Parser Optimization
+
+Подтверждённое узкое место standardquotedpath устранено небольшими изменениями:
+records sliceпоoffsets, fields copieruns, без новой обязательной зависимости.
+Исторический tokenizeroracle42tests/4000seedcases и record/lineoracle400cases
+сохраняют dialect/trim/quote/escape/errorcontracts. Independentreview нашёл
+retainedinput backingbug первоначальнойверсии; field-sized detachment+4GCchild
+tests исправляют его наNode18/24. Небезопасный «быстрый» вариант не принят.
+Также исправлен старый iteratorheuristicbug наescapedquotes/multiline и
+useFastPath:false, verified source+actual installedentry.
+
+Pairedrunner scripts/bench-parser-change.js с40contracttests сравнивает два
+verifiedartifactна100krows/5samples; baseline source отсутствует и не объявляется
+проверенным. Quotedstandard255.36→164.35ms(35.64%), requestedfastfallback
+257.70→177.54ms(31.11%); plainstandard207.07→119.66, widestandard383.34→253.63.
+Fastplain/wide различия не приписываются этомуhotpath бездополнительныхданных;
+wideRSSслегка вырос. Все outputhashesполностьюравны. Подробнее audit.md и
+generatedbenchmarks/parser-change.json, новыеbefore/afterhashes сохранены.
+
+Финал:85suites/2159passed/1todo наNode18+24,entrylines80.00%,strict0/lint/types,
+React110/Vue88,17examples/site,3realbrowsers/load,audit0sixinstalledpackages.
+PrepublishOnly/verify:p1 проходят полностью; подтверждённых P0/P1регрессий нет.
+Memory/record/tokenizer50focusedtests также прошли наactualNode20.19 И22.14.
+Абсолютной идеальности и universalperformanceleadership не заявляем.
+Коммиты, версии и публикации не выполнялись.
+
+### Третий Этап P2: Release Identity И Рабочий Onboarding
+
+Четыре docs/embeds теперь выполняются через настоящие publicentries: basic,
+Nodepipeline, asyncplugins, worker_threadsfileparse с фактическимthreshold и
+cleanup. Всего21smoke example. Встроенный Nodeworkerпример больше не выдаётся
+за browserWorker iframe; VitePress показывает реальные sourceblocks.
+
+Postpublishverifier вместо approximatefilecount/size проверяет exactversion,
+owner/repo, publicregistryTLS, registryECDSAsignatures, SHA512/SHA1 integrity и
+содержимое каждого packedfile (path/size/SHA256/execbits). Архивограничения
+32MiBcompressed/64MiBinflated/10000entries, unsafe/duplicate/link/sparseentries
+отклоняются без extract/install/scripts. Независимый review нашёл ложные совпадения
+на PAX/GNU precedence/globalpath и regularfilelinkname; они исправлены97tests.
+Provenancemetadata явно отдельно, не выдаётся за Sigstore/SLSAcryptoverification.
+Live5.0.0 подпись/хеши подтверждены, локальный unreleasedtarball честно НЕ совпал.
+
+Prereleaseguard понимаетnext/dev/preview/beta/rc и любые SemVeridentifiers,
+stable/betacommands проверяют соответствие канала до сборки. Убран конфликтующий
+`changeset publish --tag next` при активном premode. Алиасы5.x сохранены,
+несуществующее обещание удаления в4/5major убрано. RELEASE/SECURITY docs больше
+не заявляют неподтверждённую provenance, нулевой wholeinstallclosure или
+ложную sanitizeполитику при CSVimport. Registry/version/tag mutations не выполнялись.
+
+Текущие проверенные P1/P2 engineeringзадачи закрыты; бесконечная «идеальность»
+не заявляется. Отдельно остаются operatorrelease/versiondecisions, реальная
+обратная связь/приватныеfixtures с согласием, exhaustiveengine/devicecoverage,
+hourslongdeploymentsoak и дальнейшие оптимизации только по новым измерениям.
+Финальные checks этогоэтапа:88suites/2291passed/1todo наNode18+24,
+entrylines80.00%,97verifiercontracts,21examples/site,strict0/lint/types,
+42realbrowsercases/666assertions,boundedload иsixinstalledaudit0 проходят.
+Настоящие prepublishOnly/verify:p1 завершаютсяуспешно. Livepostpublish5.0.0
+signature/integrity verified, contents intentionallymismatchunreleasedtree:
+это корректныйfailclosedотказ, не новыйpublishedrelease.
+
+## Исторический План (Май 2026)
+
+Числа, дедлайны и чекбоксы ниже не являются актуальным baseline.
 
 ---
 

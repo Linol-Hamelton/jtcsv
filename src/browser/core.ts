@@ -106,7 +106,7 @@ const jtcsvCore = {
   unparseAsync: jsonToCsvAsync,
   
   // Версия
-  version: '5.0.0'
+  version: '6.0.0'
 };
 
 // Экспорт для разных сред

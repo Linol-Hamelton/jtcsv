@@ -19,7 +19,7 @@
  * `csvToJson` must read back unchanged.
  */
 import { describe, test, expect } from '@jest/globals';
-import { csvToJson, jsonToCsv, createCsvToJsonStream } from '../index';
+import { csvToJson, csvToJsonIterator, csvToJsonAsync, jsonToCsv, createCsvToJsonStream } from '../index';
 
 const QUOTE = String.fromCharCode(34);
 const LF = String.fromCharCode(10);
@@ -31,6 +31,8 @@ const TRICKY: Record<string, string> = {
   'contains the delimiter': 'a,b',
   'contains a quote': 'he said ' + QUOTE + 'hi' + QUOTE,
   'contains a newline': 'line1' + LF + 'line2',
+  'contains quoted CRLF': 'line1' + CR + LF + 'line2',
+  'contains quoted CR': 'line1' + CR + 'line2',
   'quote next to a newline': 'a ' + QUOTE + 'q' + QUOTE + LF + 'b',
   'delimiter, quote and newline together': 'a,b ' + QUOTE + 'q' + QUOTE + LF + 'line2',
   'wrapped in quotes': QUOTE + 'wrapped' + QUOTE,
@@ -76,6 +78,16 @@ describe('parser accepts hand-written RFC 4180', () => {
 
   test('embedded newline', () => {
     expect(csvToJson(header + QUOTE + 'l1' + LF + 'l2' + QUOTE)[0].x).toBe('l1' + LF + 'l2');
+  });
+
+  test.each([false, true])('quoted CR/LF content is preserved in batch and iterator with fastPath=%s', async useFastPath => {
+    const csv = 'id,note\r\n001,"a\r\nb\rc\nd"\r\n002,"  padded\r\nvalue  "\r\n';
+    const options = { delimiter: ',', trim: false, useFastPath };
+    const expected = [{ id: '001', note: 'a\r\nb\rc\nd' }, { id: '002', note: '  padded\r\nvalue  ' }];
+    expect(csvToJson(csv, options)).toEqual(expected);
+    expect(Array.from(csvToJsonIterator(csv, options))).toEqual(expected);
+    expect(await csvToJsonAsync(csv, options)).toEqual(expected);
+    expect(csvToJson(csv, { ...options, strict: true })).toEqual(expected);
   });
 
   test('escaped quote and newline together — this used to throw', () => {
@@ -143,5 +155,57 @@ describe('streaming holds records across chunk boundaries', () => {
     stream.write(QUOTE + 'hi' + QUOTE.repeat(3) + LF);
     stream.end();
     expect(await done).toEqual([{ a: 'he said ' + QUOTE + 'hi' + QUOTE }]);
+  });
+
+  test('UTF-8 values and BOM survive every byte boundary', async () => {
+    const bytes = Buffer.from('\uFEFFname\r\nМосква 🚀 naïve\r\n');
+    const stream = createCsvToJsonStream({ delimiter: ',', trim: false });
+    const done = drain(stream);
+    for (const byte of bytes) stream.write(Buffer.from([byte]));
+    stream.end();
+    expect(await done).toStrictEqual([{ name: 'Москва 🚀 naïve' }]);
+  });
+
+  test.each(['\r\n', '\r', '\n'])('record terminator %j is not field data', async (ending) => {
+    const stream = createCsvToJsonStream({ delimiter: ',', trim: false });
+    const done = drain(stream);
+    for (const char of `id,name${ending}1, A ${ending}`) stream.write(char);
+    stream.end();
+    expect(await done).toStrictEqual([{ id: '1', name: ' A ' }]);
+  });
+
+  test.each([false, true])('headerless final record is emitted with repair=%s', async (repairRowShifts) => {
+    const stream = createCsvToJsonStream({ delimiter: ',', hasHeaders: false, repairRowShifts });
+    const done = drain(stream);
+    stream.end('1,A');
+    expect(await done).toStrictEqual([{ column1: '1', column2: 'A' }]);
+  });
+
+  test('strict rejects duplicate effective headers before emitting data', async () => {
+    const stream = createCsvToJsonStream({ delimiter: ',', strict: true, renameMap: { second: 'first' } });
+    const done = drain(stream);
+    stream.end('first,second\n1,2');
+    await expect(done).rejects.toMatchObject({ code: 'PARSING_ERROR', lineNumber: 1, column: 2 });
+  });
+
+  test('strict also rejects a duplicate header without a final newline', async () => {
+    const stream = createCsvToJsonStream({ strict: true, delimiter: ',' });
+    const done = drain(stream);
+    stream.end('id,id');
+    await expect(done).rejects.toMatchObject({ code: 'PARSING_ERROR', lineNumber: 1 });
+  });
+
+  test('a header-only file after blank lines emits no rows at EOF', async () => {
+    const stream = createCsvToJsonStream({ strict: true, delimiter: ',' });
+    const done = drain(stream);
+    stream.end('\n\nid,name');
+    expect(await done).toStrictEqual([]);
+  });
+
+  test('strict stream errors count blank and multiline physical lines', async () => {
+    const stream = createCsvToJsonStream({ strict: true, delimiter: ',' });
+    const done = drain(stream);
+    stream.end('\nid,note\n1,"one\ntwo"\n\n2');
+    await expect(done).rejects.toMatchObject({ code: 'PARSING_ERROR', lineNumber: 6 });
   });
 });

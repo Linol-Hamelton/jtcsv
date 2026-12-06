@@ -1,6 +1,7 @@
 import { describe, test, expect, beforeEach, afterEach, jest } from '@jest/globals';
 import { exec, spawn } from 'child_process';
 import fs from 'fs/promises';
+import { mkdtempSync } from 'fs';
 import path from 'path';
 
 // Mock console to avoid output in tests
@@ -15,7 +16,7 @@ afterEach(() => {
 });
 
 describe('CLI Interface', () => {
-  const testDir = './test-cli-temp';
+  const testDir = mkdtempSync(path.join(__dirname, 'tmp-cli-'));
   const cliPath = path.join(__dirname, '../bin/jtcsv.ts');
   
   beforeAll(async () => {

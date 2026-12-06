@@ -1,6 +1,9 @@
 # jtcsv API Documentation
 
-Welcome to the jtcsv API documentation. This library provides complete JSON<->CSV bidirectional conversion with streaming support, security features, and TypeScript types.
+Welcome to the jtcsv API documentation. This library provides CSV↔JSON conversion,
+streaming Node/browser surfaces, checked import diagnostics and TypeScript
+declarations. The pages describe the prepared 6.0 release; check npm before
+assuming an unpublished version is available.
 
 ## Quick Links
 
@@ -25,26 +28,36 @@ npm install jtcsv
 ### CSV to JSON Conversion
 - `csvToJson()` - Convert CSV string to JSON array
 - `readCsvAsJson()` - Read CSV file as JSON
-- `csvToJsonIterator()` - Async iterator for large files
-- `createCsvToJsonStream()` - Streaming conversion
+- `csvToJsonIterator()` - Sync iterator over an already-loaded string; the string is still in memory
+- `createCsvToJsonStream()` - Incremental Node Transform parsing
+- `inspectCsv()` - Bounded structural/import report from a loaded string
+- `inspectCsvStream()` - Incremental File/Blob/Web Stream/AsyncIterable inspection
 
 ### Format Support
 - **NDJSON**: `jsonToNdjson()`, `ndjsonToJson()`, `parseNdjsonStream()`
 - **TSV**: `jsonToTsv()`, `tsvToJson()`, `validateTsv()`
 
 ### Streaming API
-All streaming functions support backpressure and work with Node.js streams:
+Streaming functions use Node backpressure and documented option boundaries:
 - `streamJsonToCsv()` - Pipe JSON to CSV
 - `streamCsvToJson()` - Pipe CSV to JSON
 - `createNdjsonToCsvStream()` - NDJSON to CSV transform stream
 
-### Security Features
-- **CSV injection prevention** – automatic escaping of Excel formulas (`=`, `+`, `-`, `@`), enabled by default (`preventCsvInjection: true`)
-- **Path traversal protection** – validation of file paths to prevent `../` attacks, restricts to `.csv`/`.json` extensions only
-- **RFC 4180 compliance** – strict adherence to CSV standard with proper quote handling and line breaks (`rfc4180Compliant: true`)
-- **Automatic row shift repair** – detects and corrects misaligned columns caused by missing quotes (`repairRowShifts: true`)
-- **Quote normalization** – normalizes single quotes, backticks, and smart quotes to standard double quotes (`normalizeQuotes: true`)
-- **JSON Schema validation** – validate input data against JSON schemas for data integrity
+Inspection returns a **bounded preview**, not the full imported dataset.
+
+### Security And Limits
+- **CSV injection prevention** – CSV writers neutralize recognized spreadsheet
+  formula prefixes by default. This is export protection, not input sanitization.
+- **File-path validation** – rejects known traversal/UNC/extension patterns; it
+  does not authorize users or eliminate filesystem races.
+- **RFC 4180 parsing** – quoted commas, escaped quotes, multiline and CR/LF;
+  legacy backslash dialect is explicit.
+- **Strict structure** – `strict:true` rejects duplicate effective headers and
+  missing/extra fields. Permissive row recovery remains the compatibility default.
+- **Budgeted diagnostics** – import inspection bounds preview/errors/field/record
+  work and reports truncation instead of allocating without limit.
+- **Schema validation** – a documented validation subset with bounded caller
+  regex execution; not a full JSON Schema implementation or a code sandbox.
 
 ## Type Safety
 
