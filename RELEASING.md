@@ -193,8 +193,14 @@ The gate checks plan/build/tarball/file hashes before and after the isolated
 consumer, then exercises the same runtime/types/worker/framework checks.
 The dirty worktree/source commit is recorded honestly; a commit hash alone does
 not identify uncommitted changes. Preserve the staged tarballs and recorded hashes.
-The current preparation also has `artifacts/npm-release-checks.json`, a separate
-local QA record tied to the exact release-plan hash. It records successful checks
+The previous reviewed candidate is in `artifacts/npm-release-6.0.0`; its QA record
+is `artifacts/npm-release-6.0.0-checks.json`. The documentation refresh on 7 December
+uses `artifacts/npm-release-6.0.0-20261207` and a matching `-checks.json` record.
+The unversioned paths above are defaults for a new preparation, not aliases for
+these directories. If packaged documentation changes, prepare a new uniquely
+named directory and verify those exact archives; retain the old set and evidence.
+Record checks separately, tied to the exact release-plan hash; preparation does
+not create that QA record automatically. It records successful checks
 and outstanding registry/authentication conditions; it is not a signed attestation
 and is deliberately outside the immutable six-tarball staging directory.
 

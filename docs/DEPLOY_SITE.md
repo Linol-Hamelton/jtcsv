@@ -1,119 +1,79 @@
 ---
 title: Deploying jtcsv.online
-description: Bring the documentation site live on the project's own domain via GitHub Pages.
+description: Build, deploy and verify the existing GitHub Pages documentation site.
 ---
 
-# Deploying the docs site to jtcsv.online
+# Deploying jtcsv.online
 
-The VitePress site in `/docs` is built by
-[`.github/workflows/docs.yml`](../.github/workflows/docs.yml) on every push
-to `main` and uploaded as a Pages artifact. Everything below is one-time
-setup that has **not** been done yet — until it is, the workflow builds
-successfully but has nowhere to deploy.
+The documentation site is live at [jtcsv.online](https://jtcsv.online/).
+GitHub Pages and the custom domain are already configured. This page describes
+routine updates and recovery; it does not request DNS or repository-setting changes.
 
-## Current state
+## Current configuration
 
-| Piece | State |
+| Piece | Configuration |
 |---|---|
-| VitePress build | working (`npm run site:build`) |
-| TypeDoc API build | working (`npm run docs`) |
-| `docs/public/CNAME` | present, contains `jtcsv.online` |
-| `sitemap.hostname` | set to `https://jtcsv.online` |
-| GitHub Pages on the repo | **not enabled** |
-| DNS for `jtcsv.online` | **not pointed at GitHub** |
-| `gh-pages` branch (bench chart) | **does not exist** |
+| Source | `/docs`, VitePress and generated TypeDoc |
+| Deployment | GitHub Actions, `.github/workflows/docs.yml` |
+| Trigger | Matching documentation/source changes pushed to `main`, or manual dispatch |
+| Custom domain | `docs/public/CNAME` contains `jtcsv.online` |
+| Site root and sitemap | `https://jtcsv.online/` |
+| Benchmark history | Optional `gh-pages` branch; absent when checked on 7 December 2026 |
 
-> **Do the DNS step first.** `docs/public/CNAME` ships in the build output,
-> so the moment Pages is enabled GitHub binds `jtcsv.online` as the custom
-> domain and stops serving the `github.io` URL. If DNS is not pointing at
-> GitHub yet, the site is then reachable at neither address. Set the records
-> in step 2, let them resolve, and only then enable Pages.
+The Pages build generates TypeDoc into `docs/.typedoc`, builds VitePress into
+`docs/.vitepress/dist`, then copies the generated API reference under `/api/`.
+The four hand-authored `docs/api/*.md` pages are preserved. Do not generate
+TypeDoc directly into `docs/api`: its output cleanup would remove those sources.
 
-## 1. Enable GitHub Pages
-
-Repository → Settings → Pages → **Source: GitHub Actions**.
-
-Do not pick "Deploy from a branch" — `docs.yml` uses
-`actions/deploy-pages`, which requires the Actions source. The workflow
-already declares the `github-pages` environment and the
-`pages: write` / `id-token: write` permissions it needs.
-
-## 2. Point DNS at GitHub Pages
-
-For the apex domain `jtcsv.online`, create four `A` records and four
-`AAAA` records at your DNS provider:
-
-```
-A     @   185.199.108.153
-A     @   185.199.109.153
-A     @   185.199.110.153
-A     @   185.199.111.153
-
-AAAA  @   2606:50c0:8000::153
-AAAA  @   2606:50c0:8001::153
-AAAA  @   2606:50c0:8002::153
-AAAA  @   2606:50c0:8003::153
-```
-
-Optionally add `CNAME  www  linol-hamelton.github.io.` so `www.jtcsv.online`
-redirects to the apex.
-
-## 3. Set the custom domain
-
-Settings → Pages → Custom domain → `jtcsv.online` → Save, then wait for
-the DNS check to pass and tick **Enforce HTTPS**.
-
-`docs/public/CNAME` already carries the domain, so every deploy re-asserts
-it — the setting will not be lost when the site is rebuilt.
-
-## 4. Seed the `gh-pages` branch (benchmark chart, optional)
-
-`benchmark-vs-competitors.yml` publishes its history through
-`benchmark-action/github-action-benchmark`, which fetches — and does not
-create — a `gh-pages` branch. Seed it once:
+## Verify an update locally
 
 ```bash
-git switch --orphan gh-pages
-git commit --allow-empty -m "chore: seed gh-pages for benchmark history"
-git push -u origin gh-pages
-git switch main
+npm ci
+npm run docs
+npm run site:build
+npm run site:preview
 ```
 
-Then remove the `continue-on-error: true` from the "Publish to gh-pages
-chart" step so a genuine publish failure is visible again. `docs.yml`
-already mirrors `gh-pages:/dev/bench` into the Pages artifact, so the
-chart lands at `https://jtcsv.online/dev/bench/`.
+VitePress checks internal links during the build. Build outputs are ignored by
+Git and must not be committed. Review changes in the site preview, including
+release-state notices, API links, source includes and the social image.
 
-## 5. Update the outward-facing URLs
+For source build and npm preparation, see the repository's
+[build guide](https://github.com/Linol-Hamelton/jtcsv/blob/main/docs/BUILD_INSTRUCTIONS.md)
+and [release procedure](https://github.com/Linol-Hamelton/jtcsv/blob/main/RELEASING.md).
+Deploying documentation does not publish an npm version.
 
-Once the site actually answers on HTTPS, switch these from the GitHub
-fallbacks to the domain — not before, or they point at nothing:
+## Deploy and check the live result
 
-- `package.json#homepage` → `https://jtcsv.online`
-- GitHub repo → Settings → **Website** field
-- README badge / doc links that currently reference `github.com/...#readme`
+Push the reviewed changes to `main` and wait for **Deploy docs to GitHub Pages**
+to finish both its build and deploy jobs. A successful build alone does not
+confirm deployment. For an update outside the workflow's path filters, dispatch
+that workflow manually against the reviewed `main` commit.
 
-## Social preview image
+Verify that `/`, `/GETTING_STARTED`, `/api/`, `/api/csv.html`, `/DEPLOY_SITE`
+and `/og-image.png` respond successfully over HTTPS. Check the actual changed
+text as well as HTTP status, and record the commit and Actions run in the audit.
+Keep the domain and CNAME unchanged during routine content updates.
 
-`og:image` and `twitter:image` point at `og-image.png` (1200×630), served
-from `raw.githubusercontent.com` so the card resolves even before the
-domain is live. Once `jtcsv.online` answers over HTTPS you can switch both
-tags to `https://jtcsv.online/og-image.png`, which VitePress already
-publishes from `docs/public/`.
+## Optional benchmark history
 
-To regenerate the PNG after editing `og-image.svg`:
+The benchmark workflow stores revision 2 charts at `gh-pages:/dev/bench-v2`;
+older `/dev/bench` results use a different methodology. The docs workflow mirrors
+both directories when they exist. Their absence does not prevent documentation
+deployment. Raw benchmark artifacts and job summaries remain available through
+Actions without a `gh-pages` branch.
 
-```bash
-node -e "
-const sharp=require('sharp'),fs=require('fs');
-sharp(fs.readFileSync('docs/public/og-image.svg'),{density:144})
-  .resize(1200,630,{fit:'fill'}).png({compressionLevel:9})
-  .toFile('docs/public/og-image.png');
-"
-```
+Creating the optional history branch is a separate repository operation. If
+enabled later, use the existing benchmark workflow and verify
+`https://jtcsv.online/dev/bench-v2/` after a subsequent docs deployment. Do not
+merge revision 2 results into the old history or claim that a chart exists before
+checking it. See [benchmark methodology](/BENCHMARKS).
 
-Keep the SVG's own metrics conservative: its labels are sized against a
-monospace advance of ~0.62em, because the `JetBrains Mono` at the head of
-the font stack is absent on most machines and every rasteriser. Sizing to
-JetBrains Mono is what pushed the sub-line and the third pill past their
-bounds in the first place.
+## Recovery
+
+If the site fails, inspect the Pages build/deploy logs, then check domain settings,
+DNS and HTTPS. The repository's Pages source must be **GitHub Actions** for
+`actions/deploy-pages`; branch-based Pages is a different deployment mode.
+Reconfigure DNS only after confirming a DNS failure, using GitHub's current
+[custom-domain documentation](https://docs.github.com/en/pages/configuring-a-custom-domain-for-your-github-pages-site).
+Do not treat a stale CDN response or a failed build as evidence that DNS needs changing.

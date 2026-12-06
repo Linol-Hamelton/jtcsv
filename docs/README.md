@@ -42,3 +42,10 @@ and the changelog before upgrading.
 ## Reference
 - `README_ALL_DOCS.md` - historical full documentation index.
 - `TUI-README.md` - terminal UI notes.
+
+## Maintaining this project
+
+- [Build instructions](https://github.com/Linol-Hamelton/jtcsv/blob/main/docs/BUILD_INSTRUCTIONS.md)
+- [Testing and gate scopes](https://github.com/Linol-Hamelton/jtcsv/blob/main/docs/TESTING.md)
+- [Release procedure](https://github.com/Linol-Hamelton/jtcsv/blob/main/RELEASING.md)
+- [Deploy the documentation site](/DEPLOY_SITE)

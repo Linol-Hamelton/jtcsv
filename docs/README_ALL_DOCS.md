@@ -5,14 +5,16 @@ Start with `README.md` for the unified docs hub.
 
 ## Guides
 - GETTING_STARTED.md - 5-minute quick start with common examples.
-- QUICK_START.md - short overview and getting started notes.
+- QUICK_START.md - archived browser-support planning; use GETTING_STARTED.md for current instructions.
 - API_CANONICALIZATION.md - canonical names and alias mapping.
 - recipes/index.md - practical recipes and workflows.
 - HOWTO.md - usage snippets and examples.
 - MIGRATION_CSVTOJSON.md - migration from csvtojson library.
 - MIGRATION_PAPAPARSE.md - migration from Papa Parse library.
-- BUILD_INSTRUCTIONS.md - build and release notes.
-- TESTING.md - testing overview and commands.
+- BUILD_INSTRUCTIONS.md - current Node 24/npm 11 build and six-package preparation.
+- TESTING.md - current test commands, coverage scopes, browser/load and installed-tarball gates.
+- DEPLOY_SITE.md - routine deployment of the existing jtcsv.online site.
+- ../RELEASING.md - current release order, immutable staging and external registry conditions.
 - PERFORMANCE.md - benchmark notes.
 - BENCHMARKS.md - public benchmark artifacts and comparisons.
 - ERRORS.md - error codes and error handling notes.

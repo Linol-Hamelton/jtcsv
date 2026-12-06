@@ -1,7 +1,7 @@
 # JTCSV — План развития
 
-**Версия документа**: 4.0
-**Обновлён**: 6 декабря 2026
+**Версия документа**: 4.1
+**Обновлён**: 7 декабря 2026
 **Опубликованная версия**: 5.0.0 (npm, 4 сентября 2026)
 **Подготовленная версия**: core6.0.0, codemod0.3.0, engine4.4.0,
 Excel4.0.0, React/Vue2.0.0 (локальные tarball, не опубликованы)
@@ -59,11 +59,11 @@ patchрелиза. Никакой package не публикуется без о�
 
 ### Оставшийся Технический Долг
 
-- В старом плане canonicalization помечена «не начато», хотя aliases уже
-  реализованы. Обещание удалить их в 5.0 не выполнено; исправить политику,
-  а не удалять shipped API задним числом.
-- Browser File helpers полностью буферизуют файл; schema там явно отвергается,
-  hooks/error recovery поддержаны. Настоящее incremental File streaming — P1.
+- Legacy aliases сохранены; политика уже исправлена: удаление возможно только
+  после объявления миграции в будущем major. Старый план ниже — история.
+- Legacy browser File helpers полностью буферизуют файл; schema там явно
+  отвергается. Для bounded incremental проверки уже реализован отдельный
+  `inspectCsvStream`: это preview/report, а не полный массив импортируемых строк.
 - Node schema batch/iterator/stream, async progress/chunks, encoding helper,
   ошибочные return types и browser worker lifecycle/cache исправлены в P0.
   Неподдержанные известные режимы явно отвергаются, см. таблицу README.
@@ -88,6 +88,14 @@ patchрелиза. Никакой package не публикуется без о�
   core нужно измерять отдельно, не скрывать первое результатом второго.
 - Маркетинговое «half the bytes» сравнивало gzip jtcsv с minified Papa Parse.
   Не использовать это утверждение. Registry signatures не являются provenance.
+
+Повторная проверка 07.12.2026: `prepublishOnly` и `verify:p1` проходят, включая
+оба installed-framework profiles с production audit 0. Новых значимых дефектов
+в проверенной P0–P2 области не обнаружено. Исправляются оставшиеся несогласованные
+build/test/deploy инструкции и зеркало `/dev/bench-v2`; обновлённые release-архивы
+и live deployment фиксируются в актуальном разделе `audit.md`. Работа с реальными
+customer fixtures, более широким device matrix и длительным production soak
+остаётся сбором внешних доказательств, а не незаметно закрытым тестами пунктом.
 
 ### Измерение Результата
 

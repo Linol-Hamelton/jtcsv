@@ -2,7 +2,7 @@ name: Deploy docs to GitHub Pages
 
 # Builds the typedoc API reference and deploys to GitHub Pages on every
 # push to main. Combines with benchmark-vs-competitors.yml's gh-pages
-# output (under /dev/bench/) into a single Pages site.
+# output (revision 2 under /dev/bench-v2/, plus legacy /dev/bench/).
 
 on:
   push:
@@ -52,15 +52,17 @@ jobs:
           npm run site:build
           mkdir -p docs/.vitepress/dist/api
           cp -r docs/.typedoc/* docs/.vitepress/dist/api/
-      - name: Mirror gh-pages /dev/bench into dist
+      - name: Mirror optional gh-pages benchmark histories into dist
         continue-on-error: true
         run: |
           tmp=$(mktemp -d)
           git clone --branch gh-pages --depth 1 https://github.com/${{ github.repository }}.git "$tmp" || exit 0
-          if [ -d "$tmp/dev/bench" ]; then
-            mkdir -p docs/.vitepress/dist/dev/bench
-            cp -r "$tmp/dev/bench/." docs/.vitepress/dist/dev/bench/
-          fi
+          for history in bench bench-v2; do
+            if [ -d "$tmp/dev/$history" ]; then
+              mkdir -p "docs/.vitepress/dist/dev/$history"
+              cp -r "$tmp/dev/$history/." "docs/.vitepress/dist/dev/$history/"
+            fi
+          done
           rm -rf "$tmp"
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9  # v5.0.0

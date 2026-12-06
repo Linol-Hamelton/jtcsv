@@ -1,224 +1,95 @@
-# Инструкции по сборке и развертыванию jtcsv Browser Edition
+# Сборка JTCSV 6.0
 
-## Установка зависимостей
+Исходники готовят core 6.0.0 и пять companion-пакетов. Подготовка архива и
+публикация в npm — отдельные операции. Порядок выпуска и совместимость описаны
+в [RELEASING.md](../RELEASING.md).
+
+## Окружение
+
+Runtime библиотеки требует Node >=18.17.0. Для разработки и полного release
+pipeline используйте Node 24/npm 11, как в release workflow. Устанавливайте
+зависимости из lockfile, не заменяя сборочные инструменты вручную:
 
 ```bash
-# Установка всех зависимостей для разработки
-npm install
-
-# Или установка конкретных зависимостей
-npm install --save-dev rollup @rollup/plugin-node-resolve @rollup/plugin-commonjs @rollup/plugin-babel @babel/core @babel/preset-env rollup-plugin-terser
+npm ci
+node node_modules/playwright/cli.js install chromium firefox webkit
 ```
 
-## Сборка проекта
+Linux также требует системных зависимостей браузеров (`install --with-deps`).
 
-### Разработка (watch mode)
-```bash
-npm run dev
-# или
-npm run build:watch
-```
+## Сборка
 
-### Продакшн сборка
-```bash
-npm run build:prod
-# или
-NODE_ENV=production npm run build
-```
-
-### Одноразовая сборка
 ```bash
 npm run build
-```
-
-## Структура проекта
-
-```
-jtcsv/
-├── src/browser/              # Браузерный код
-│   ├── index.js             # Точка входа для браузера
-│   ├── json-to-csv-browser.js # JSON→CSV для браузера
-│   ├── csv-to-json-browser.js # CSV→JSON для браузера
-│   ├── browser-functions.js # Браузерные функции
-│   ├── errors-browser.js    # Система ошибок для браузера
-│   └── workers/             # Web Workers
-│       ├── worker-pool.js   # Worker Pool
-│       └── csv-parser.worker.js # Worker скрипт
-├── dist/                    # Собранные файлы
-│   ├── jtcsv.umd.js        # UMD версия (для браузера)
-│   ├── jtcsv.mjs           # ESM версия (для модулей)
-│   └── jtcsv.cjs.js        # CJS версия (для Node.js)
-├── demo/                    # Демо приложение
-│   └── index.html          # HTML демо
-├── rollup.config.mjs        # Конфигурация Rollup
-└── package.json            # Конфигурация проекта
-```
-
-## Тестирование
-
-### Unit тесты
-```bash
-npm test
-```
-
-### Тесты с покрытием
-```bash
-npm run test:coverage
-```
-
-### Браузерные тесты (jsdom)
-```bash
-npm run test:browser
-```
-
-### Watch mode
-```bash
-npm run test:watch
-```
-
-## Линтинг
-
-```bash
-# Линтинг всего проекта
-npm run lint:all
-
-# Линтинг только основных файлов
-npm run lint
-```
-
-## Проверка размера бандла
-
-```bash
-# Проверка размера
+npm run verify:build
+npm run verify:browser
+npm run verify:esm
 npm run size
-
-# Детальный анализ размера
-npm run size:why
 ```
 
-## Запуск демо
+`build` синхронизирует версии CLI/browser, компилирует TypeScript, создаёт Rollup
+bundles и записывает fingerprint исходников и артефактов. После изменения исходников
+или manifests нужна новая сборка; `verify:build` только проверяет её актуальность.
+`build:prod` включает production-режим; `build:watch` запускает watch-сборку.
+
+Основные исходники находятся в корне (`index.ts`, `csv-to-json.ts`, `json-to-csv.ts`),
+а также в `src/browser`, `src/import`, `src/workers` и `packages`. В `dist` создаются
+Node CJS/ESM, browser UMD/ESM/CJS, отдельные import/stream entrypoints, worker assets,
+CLI и declarations. Браузерный код не обещает ES5 или поддержку старых браузеров;
+проверяемые сценарии и ограничения описаны в [BROWSER.md](BROWSER.md).
+
+## Проверки и примеры
 
 ```bash
-# Установите http-server если нужно
-npm install -g http-server
-
-# Запуск демо
-npm run demo
-# или
-http-server demo -p 3000 -o
-```
-
-Демо будет доступно по адресу: http://localhost:3000
-
-## Публикация
-
-### Подготовка к публикации
-```bash
-# Запуск тестов и сборки
 npm run prepublishOnly
+npm run verify:p1
+npm run examples:smoke
+npm run docs
+npm run site:build
 ```
 
-### Публикация на npm
+Сначала завершите сборку, затем запускайте проверки. Во время проверок выпуска
+не изменяйте исходники и общий `dist`. `prepublishOnly` проверяет уже собранные
+файлы и все шесть установленных tarball. `verify:p1` дополнительно запускает
+реальные браузеры, нагрузку и вторую framework-конфигурацию. Ошибка сети при
+production audit считается ошибкой gate. Подробности — в [TESTING.md](TESTING.md).
+
+Для локального сайта используйте `npm run site:dev`, для demo — `npm run demo:web`.
+`npm run demo` запускает Node-пример, а не HTTP-сервер.
+
+## Подготовка к npm
+
 ```bash
-# Увеличить версию
-npm version patch  # или minor, major
-
-# Опубликовать
-npm publish
+npm run release:prepare -- --output=artifacts/npm-release-review
+npm run verify:packages -- --release-dir=artifacts/npm-release-review --audit
 ```
 
-## Использование в проектах
+Родительская директория `artifacts` должна существовать, а выбранная output
+директория — отсутствовать. Команды создают новый набор из шести архивов и
+проверяют именно его; они не публикуют пакет. Не запускайте `npm version patch`
+поверх уже подготовленного major и не переупаковывайте проверенный набор перед
+публикацией. Набор после обновления документации — `artifacts/npm-release-6.0.0-20261207`, порядок
+пакетов и SHA находятся в его `release-plan.json`.
 
-### В браузере (через CDN)
-```html
-<script src="https://cdn.jsdelivr.net/npm/jtcsvst/jtcsv.umd.js"></script>
-<script>
-  // Использование глобальной переменной jtcsv
-  const csv = jtcsv.jsonToCsv([{id: 1, name: 'John'}]);
-</script>
-```
+## Использование сборки
 
-### В браузере (ES модули)
-```html
-<script type="module">
-  import { jsonToCsv } from 'https://cdn.jsdelivr.net/npm/jtcsv/dist/jtcsv.mjs';
-  const csv = jsonToCsv([{id: 1, name: 'John'}]);
-</script>
-```
-
-### В Node.js
 ```javascript
-const { jsonToCsv, csvToJson } = require('jtcsv');
-// или для браузерной версии
-const { downloadAsCsv } = require('jtcsv/browser');
+// Node
+const { csvToJson } = require('jtcsv');
+
+// Browser bundler: File/Blob helpers
+// import { parseCsvFile } from 'jtcsv/browser';
+
+// Universal bounded inspection
+// import { inspectCsvStream } from 'jtcsv/import/stream';
 ```
 
-### В современных бандлерах (Webpack, Vite, Rollup)
-```javascript
-import { jsonToCsv } from 'jtcsv';
-// parseCsvFile работает с File/Blob и живёт в браузерной точке входа
-import { parseCsvFile } from 'jtcsv/browser';
-```
+Для CDN используйте точную опубликованную версию и настоящий путь
+`https://cdn.jsdelivr.net/npm/jtcsv@VERSION/dist/jtcsv.umd.js` либо
+`https://cdn.jsdelivr.net/npm/jtcsv@VERSION/dist/jtcsv.mjs`. Подготовленная 6.0.0
+станет доступна там после отдельной npm-публикации. Browser workers требуют
+доступного worker asset и разрешающей его CSP; см. [BROWSER_WORKERS.md](BROWSER_WORKERS.md).
 
-## Оптимизация
-
-### Минификация
-Проект автоматически минифицирует код в production сборке с помощью Terser.
-
-### Tree-shaking
-ESM версия поддерживает tree-shaking, удаляя неиспользуемый код.
-
-### Code splitting
-Web Workers загружаются отдельно и не увеличивают основной бандл.
-
-## Поддержка браузеров
-
-Проект использует Babel для транспиляции в ES5 и поддерживает:
-- Chrome 60+
-- Firefox 55+
-- Safari 11+
-- Edge 79+
-- Mobile browsers
-
-## Troubleshooting
-
-### Проблемы со сборкой
-1. Убедитесь что все зависимости установлены
-2. Проверьте версию Node.js (требуется >=12.0.0)
-3. Очистите кеш npm: `npm cache clean --force`
-
-### Проблемы с Web Workers
-1. Убедитесь что worker скрипты доступны по правильному URL
-2. Проверьте CORS политики если используете CDN
-3. Убедитесь что браузер поддерживает модульные workers
-
-### Проблемы с размерами файлов
-1. Используйте `npm run size:why` для анализа
-2. Проверьте что минификация включена в production
-3. Рассмотрите возможность code splitting для больших проектов
-
-## Производительность
-
-### Бенчмарки
-Запустите демо и используйте раздел "Performance Test" для проверки производительности.
-
-### Мониторинг
-Используйте DevTools для мониторинга:
-1. Производительности парсинга
-2. Использования памяти
-3. Активности Web Workers
-
-## Безопасность
-
-### CSV Injection Protection
-Убедитесь что опция `preventCsvInjection` включена (включена по умолчанию).
-
-### Валидация входных данных
-Все функции включают валидацию входных данных.
-
-### Безопасность файлов
-Проверяются расширения файлов и предотвращаются path traversal атаки.
-
-
-
-
+При ошибке сначала проверьте Node, lockfile, вывод сборки и fingerprint.
+Не очищайте npm cache принудительно и не отключайте audit/peer-проверки,
+чтобы скрыть причину. Развёртывание сайта описано в [DEPLOY_SITE.md](DEPLOY_SITE.md).

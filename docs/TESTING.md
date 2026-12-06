@@ -1,137 +1,80 @@
-# Тестирование модуля jtcsv
+# Проверка JTCSV
 
-## Обзор
+Проверки разделены по контрактам: исходники, собранные entrypoints, установленные
+npm-архивы, настоящие браузеры и нагрузка. Unit-прогон не заменяет проверку
+содержимого npm-пакета.
 
-Модуль jtcsv теперь включает комплексные тесты для обеспечения качества и безопасности. Тесты покрывают:
+## Подготовка
 
-- ✅ Основную функциональность конвертации JSON в CSV
-- ✅ Обработку ошибок и валидацию входных данных
-- ✅ Защиту от уязвимостей (CSV injection, path traversal)
-- ✅ Обработку циклических ссылок и сложных структур данных
-- ✅ Функцию сохранения в файл с проверкой безопасности
-
-## Запуск тестов
-
-### Установка зависимостей
+Для полного набора используйте Node 24/npm 11. Минимальный runtime библиотеки —
+Node 18.17.0; CI отдельно проверяет поддерживаемые Node-версии и macOS.
 
 ```bash
-npm install
+npm ci
+node node_modules/playwright/cli.js install chromium firefox webkit
+npm run build
 ```
 
-### Запуск всех тестов
+Linux также требует системных зависимостей браузеров (`install --with-deps`).
+Не запускайте сборку одновременно с проверками неизменяемых артефактов.
+
+## Команды
+
+| Команда | Что проверяет |
+|---|---|
+| `npm run test:unit` | Обычные Jest-контракты без отдельных benchmark/load/security-fuzz/soak/memory suites |
+| `npm run test:ci` | CI-набор с security fuzzing, без отдельных benchmark/load/soak/memory suites |
+| `npm test -- csv-import-stream.test.ts` | Один выбранный файл |
+| `npm run test:packages` | Strict исходники adapters, Excel engine, codemod, Excel, React и Vue |
+| `npm run test:types:built` | Публичные declarations из текущей сборки |
+| `npm run tsc:check` | Проверка компиляции исходников |
+| `npm run tsc:check-strict:count` | Strict ratchet; текущий baseline — 0 ошибок |
+| `npm run lint` | Обязательный scope основных entrypoints |
+| `npm run audit:regex` | Закреплённый AST inventory и safety-контракты regex |
+| `npm run verify:browser` / `npm run verify:esm` | Собранные browser/ESM entrypoints |
+| `npm run verify:packages -- --audit` | Шесть tarball вне monorepo, CJS/ESM/types/CLI/workers/integrations и production audit |
+| `npm run verify:p1` | Fingerprints, bounded load/cancel, Chromium/Firefox/WebKit и alternate framework consumer audit |
+| `npm run examples:smoke` | 21 исполняемый пример, включая четыре embeds документации |
+| `npm run size` | Действующие gzip budgets без их автоматического увеличения |
+
+`npm test` запускает весь Jest-набор, включая отдельные нагрузочные и времязависимые
+проверки. `test:browser` использует jsdom и не заменяет `verify:browser:real`.
+
+## Покрытие
 
 ```bash
-npm test
+npm run test:coverage:entry
 ```
 
-### Запуск тестов с покрытием
+Команда применяет strict coverage gate к семи основным entry modules. Фактические
+пороги определяет `jest.config.js`; отчёты находятся в `coverage`. Другой scope
+(`test:coverage`, `test:coverage:strict`) даёт другую выборку и требования.
+Нельзя выдавать покрытие entrypoints за покрытие всего monorepo или менять порог,
+чтобы скрыть регрессию. Последние результаты и ограничения сохраняются в
+[аудите](../audit.md).
+
+## Проверки выпуска
 
 ```bash
-npm run test:coverage
+npm run prepublishOnly
+npm run verify:p1
+npm run examples:smoke
+npm run docs
+npm run site:build
 ```
 
-### Запуск тестов в режиме наблюдения
+`prepublishOnly` проверяет уже собранные файлы и не публикует пакет.
+`verify:packages -- --release-dir=artifacts/npm-release-6.0.0-20261207 --audit` проверяет
+точные staged-архивы с plan/integrity/file manifests до и после consumer-тестов.
+Сетевые ошибки audit не считаются успешной offline-проверкой. Production audit
+потребителя и `npm audit` всего workspace имеют разный scope.
 
-```bash
-npm run test:watch
-```
+Новые регрессии должны проверять наблюдаемое поведение: сохранение значений,
+координаты ошибок, границы chunks, abort/cleanup, bounded retention, API и types.
+Performance-тестам нужны одинаковые данные, проверка полного результата и
+сохранённые условия запуска; см. [BENCHMARKS.md](BENCHMARKS.md).
+Отдельные upstream crossload/ZIP64 stress тесты engine включаются явно.
 
-## Структура тестов
-
-### `__tests__/critical-bugs.test.js`
-Тесты для критических багов, обнаруженных при анализе:
-
-1. **Циклические ссылки в deepUnwrap** - предотвращение бесконечной рекурсии
-2. **Потеря данных в preprocessData** - корректная обработка вложенных объектов
-3. **CSV Injection уязвимость** - экранирование формул Excel
-4. **Path Traversal в saveAsCsv** - валидация путей файлов
-5. **Валидация входных данных** - проверка типов и ограничений
-
-### `__tests__/basic-functionality.test.js`
-Тесты основной функциональности:
-
-- Конвертация простых JSON структур
-- Использование кастомных разделителей
-- Переименование заголовков
-- Экранирование специальных символов
-- Обработка вложенных структур
-- Ограничение максимального количества записей
-
-### `__tests__/save-csv-security.test.js`
-Тесты безопасности и функции сохранения:
-
-- Валидация путей файлов
-- Защита от directory traversal атак
-- Проверка расширения .csv
-- Интеграционные тесты
-
-## Покрытие кода
-
-Требуемое покрытие кода установлено на уровне 80%:
-- Ветки (branches): 80%
-- Функции (functions): 80%
-- Строки (lines): 80%
-- Операторы (statements): 80%
-
-Для просмотра отчета о покрытии:
-```bash
-npm run test:coverage
-```
-
-Отчет будет доступен в директории `coverage/`. Откройте `coverage/lcov-report/index.html` в браузере.
-
-## Добавление новых тестов
-
-При добавлении новой функциональности обязательно добавляйте соответствующие тесты:
-
-1. Создайте тестовый файл в директории `__tests__/`
-2. Импортируйте тестируемые функции
-3. Опишите тестовые случаи с помощью `describe()` и `test()`
-4. Запустите тесты для проверки
-
-## Пример теста
-
-```javascript
-describe('Новая функциональность', () => {
-  test('должна работать корректно', () => {
-    const result = someFunction(input);
-    expect(result).toBe(expected);
-  });
-});
-```
-
-## Линтинг
-
-Для проверки стиля кода:
-```bash
-npm run lint
-```
-
-## Проверка безопасности
-
-```bash
-npm run security-check
-```
-
-## Непрерывная интеграция
-
-Рекомендуется настроить CI/CD для автоматического запуска тестов при каждом коммите. Пример конфигурации для GitHub Actions:
-
-```yaml
-name: Tests
-on: [push, pull_request]
-jobs:
-  test:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v2
-      - uses: actions/setup-node@v2
-        with:
-          node-version: '16'
-      - run: npm ci
-      - run: npm test
-      - run: npm run test:coverage
-```
-
-
-
+Рабочие CI-конфигурации находятся в [`.github/workflows`](../.github/workflows),
+порядок выпуска — в [RELEASING.md](../RELEASING.md). Проверки не доказывают
+отсутствие неизвестных дефектов или поддержку всех устройств и версий браузеров.

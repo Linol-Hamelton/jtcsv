@@ -158,7 +158,7 @@ jtcsv is optimized for high performance:
 - `asyncIterUtils` – Utilities for async iteration
 - `detectEncoding()`, `convertToUtf8()` – Encoding utilities
 
-For complete details, see the [generated API documentation](./api/index.html).
+For complete details, see the [generated API documentation](https://jtcsv.online/api/).
 
 ## Browser Support
 

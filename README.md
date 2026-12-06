@@ -26,6 +26,10 @@ show published versions; they do not prove this local candidate is available.
 npm install jtcsv
 ```
 
+This installs the published release. To try the prepared 6.0 APIs before npm
+publication, install the reviewed `jtcsv-6.0.0.tgz` from the staged release directory
+in an isolated project. See [RELEASING.md](RELEASING.md) for exact artifacts and checks.
+
 ```js
 import { csvToJson, jsonToCsv } from 'jtcsv';
 
@@ -382,12 +386,12 @@ adoption or performance numbers are quoted in this README.
 
 ```bash
 npm ci
+npm run build                  # rollup + tsc declarations; required by built-artifact tests
 npm test                       # full suite
 npm run benchmark:vs:quick     # head-to-head bench (10 K only)
 npm run size                   # bundle-size gate
 npm run tsc:check              # typecheck (non-strict)
 npm run tsc:check-strict:count # strict ratchet (regression gate)
-npm run build                  # rollup + tsc declarations
 ```
 
 Release versions are prepared locally; publishing is a separate authorized step.

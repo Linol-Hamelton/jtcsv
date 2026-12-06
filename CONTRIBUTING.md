@@ -58,8 +58,8 @@
 
 ### Требования
 
-- Node.js 18+ (рекомендуется 20+)
-- npm 9+ или pnpm 8+
+- Runtime библиотеки: Node.js >=18.17.0; для разработки и release-проверок — Node 24
+- npm 11 для полного release pipeline; зависимости фиксируются в `package-lock.json`
 - Git
 
 ### Установка
@@ -70,13 +70,14 @@ git clone https://github.com/YOUR_USERNAME/jtcsv.git
 cd jtcsv
 
 # Установите зависимости
-npm install
-
-# Запустите тесты
-npm test
+npm ci
 
 # Соберите проект
 npm run build
+
+# Запустите основной набор и companion packages
+npm run test:unit
+npm run test:packages
 ```
 
 ### Структура проекта
@@ -112,15 +113,16 @@ npm run build:watch      # Watch mode для сборки
 npm test                 # Все тесты
 npm run test:watch       # Watch mode
 npm run test:coverage    # С покрытием кода
-npm run test:specific    # Конкретный тест
+npm test -- csv-to-json.test.ts # Конкретный тест
 
 # Качество кода
 npm run lint             # ESLint проверка
-npm run lint:fix         # Автоисправление
-npm run typecheck        # TypeScript проверка
+npm run tsc:check        # TypeScript проверка
+npm run tsc:check-strict:count # Strict ratchet (baseline 0)
 
 # Документация
 npm run docs             # Генерация TypeDoc
+npm run site:build       # VitePress с проверкой ссылок
 ```
 
 ### Создание новой функции
@@ -160,13 +162,13 @@ import { csvToJson } from '../index';
 
 describe('MyFeature', () => {
   test('should do something', () => {
-    const result = csvToJson('a,b\n1,2');
+    const result = csvToJson('a,b\n1,2', { delimiter: ',', parseNumbers: false });
     expect(result).toEqual([{ a: '1', b: '2' }]);
   });
 
   test('should handle edge case', () => {
     // Тестируйте edge cases
-    expect(() => csvToJson('')).toThrow();
+    expect(() => csvToJson('a,b\n1', { delimiter: ',', strict: true })).toThrow();
   });
 });
 ```
@@ -174,7 +176,8 @@ describe('MyFeature', () => {
 ### Требования к тестам
 
 - Каждый новый функционал должен иметь тесты
-- Покрытие кода должно быть >90%
+- Выполняйте действующий gate `npm run test:coverage:entry`; scope и пороги
+  задаёт `jest.config.js`. Entry coverage не означает покрытие всего monorepo.
 - Тестируйте:
   - Happy path
   - Edge cases
@@ -250,9 +253,16 @@ interface CsvOptions {
 1. ✅ Код компилируется (`npm run build`)
 2. ✅ Тесты проходят (`npm test`)
 3. ✅ Линтинг проходит (`npm run lint`)
-4. ✅ Типы корректны (`npm run typecheck`)
+4. ✅ Типы корректны (`npm run tsc:check`, `npm run tsc:check-strict:count`)
 5. ✅ Документация обновлена
-6. ✅ CHANGELOG.md обновлён
+6. ✅ Пользовательские изменения описаны в changelog/Changeset с подходящим bump
+
+Перед выпуском дополнительно выполните `npm run prepublishOnly`, `npm run verify:p1`
+и `npm run examples:smoke` после сборки. Для реальных браузеров сначала установите
+бинарники командой `node node_modules/playwright/cli.js install chromium firefox webkit`.
+Подробности: [сборка](docs/BUILD_INSTRUCTIONS.md), [проверки](docs/TESTING.md),
+[выпуск шести пакетов](RELEASING.md). Текущие версии 6.0.0 и companions уже
+подготовлены: не применяйте повторный version bump при проверке кандидата.
 
 ### Шаблон PR
 
@@ -313,8 +323,8 @@ interface CsvOptions {
 
 ## Окружение
 
-- JTCSV: 3.1.0
-- Node.js: 20.10.0
+- JTCSV: укажите фактически установленную версию
+- Node.js: укажите вывод `node --version`
 - OS: Windows 11
 
 ## Дополнительная информация

@@ -4,6 +4,48 @@
 
 Ниже приведён рекомендуемый порядок работ. Это план следующих итераций, а не утверждение, что перечисленные возможности уже реализованы.
 
+**Актуальная Повторная Проверка (07.12.2026, Москва)**
+
+Этот раздел заменяет текущий статус и пути подготовки ниже; последующие записи
+сохраняют историю. Подтверждённых незакрытых дефектов P0/P1/P2 в описанной
+инженерной области не найдено. Это результат конкретных проверок, а не обещание
+отсутствия неизвестных ошибок или завершения всех будущих продуктовых идей.
+
+- Настоящие `prepublishOnly` и `verify:p1` прошли целиком на Node24.20.0.
+  Unit:90suites/2287passed/1existingtodo; CI+entrycoverage:91suites/2350passed/
+  1existingtodo,80.00% entrylines. Companion: engine59passed/2opt-in skips,
+  codemod133, Excel10, React110, Vue88; strictsource/types/lint/regex/budgets проходят.
+- Реальные Chromium/Firefox/WebKit:42cases/666assertions; bounded load,
+  retained fields, abort/cleanup и оба installedframeworkprofiles проходят.
+  В каждом изолированном productionconsumer audit0; сетевые проверки не обходились.
+- Исправлены небольшие недоработки документации: Node/npm floors, несуществующие
+  команды CONTRIBUTING, устаревшие build/test/CI инструкции, неверный CDNpath,
+  ложный статус «Pages/domain ещё не настроены», недействительная ссылка TypeDoc.
+  Уточнено, что `npm install jtcsv` получает published5.0.0, а новые API6.0 до
+  выпуска нужно проверять из локального tarball. Все21examples и VitePress с
+  deadlinkcheck проходят. TypeDoc генерируется; существующие предупреждения о
+  неэкспортированных именованных типах/overload@param не скрыты и не являются
+  доказательством runtime/typecheck ошибки.
+- Docsworkflow теперь зеркалирует раздельно legacy`dev/bench` и revision2
+  `dev/bench-v2`. На момент проверки optional`gh-pages` отсутствует (GitHub404),
+  поэтому наличие опубликованного интерактивного chart не заявляется.
+- Новый неизменяемый набор: `artifacts/npm-release-6.0.0-20261207`, шесть архивов
+  прежних версий core6/codemod0.3/engine4.4/Excel4/React2/Vue2 с обновлённым README.
+  Точные архивы установлены и проверены с React18 и React19/patchedVue, audit0.
+  Предыдущий набор сохранён. SHA256 нового `release-plan.json`:
+  `5635aa482a4831a3438da2e102b75be411e34a88f892e1c9cb7512d94eddcbf9`.
+  Buildsource/artifactfingerprints неизменны; plan честно записывает dirtytree
+  с basecommit`e11aad6`, который сам по себе не идентифицирует изменённый README.
+- Все шесть точных версий по-прежнему возвращают registry404; `latest` core5.0.0.
+  `release:registry` ожидаемо блокирует concurrentbootstrap до публикации core6
+  и engine4.4. npm publish/tag/unpublish/version не выполнялись. Ownership/auth/
+  2FA/trustedpublisher остаются внешними условиями фактической публикации.
+
+Деплой обновлённых страниц и его commit/run будут зафиксированы после проверки
+штатного Pagesworkflow. Локальные логи: `artifacts/recheck-*.log`; новая QAзапись
+`artifacts/npm-release-6.0.0-20261207-checks.json` привязана к planhash и не является
+подписанным provenanceattestation. Новых значимых дефектов для согласования нет.
+
 **Актуальная Готовность К Публикации (06.12.2026)**
 Публичные версии подготовлены локально: `jtcsv6.0.0`, codemod0.3.0,
 engine4.4.0, Excel4.0.0, React/Vue2.0.0. Шесть проверенных архивов находятся
