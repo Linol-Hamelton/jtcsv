@@ -11,40 +11,54 @@
 инженерной области не найдено. Это результат конкретных проверок, а не обещание
 отсутствия неизвестных ошибок или завершения всех будущих продуктовых идей.
 
-- Настоящие `prepublishOnly` и `verify:p1` прошли целиком на Node24.20.0.
-  Unit:90suites/2287passed/1existingtodo; CI+entrycoverage:91suites/2350passed/
-  1existingtodo,80.00% entrylines. Companion: engine59passed/2opt-in skips,
-  codemod133, Excel10, React110, Vue88; strictsource/types/lint/regex/budgets проходят.
-- Реальные Chromium/Firefox/WebKit:42cases/666assertions; bounded load,
-  retained fields, abort/cleanup и оба installedframeworkprofiles проходят.
-  В каждом изолированном productionconsumer audit0; сетевые проверки не обходились.
+- Настоящие `prepublishOnly` и `verify:p1` прошли целиком на Node 24.20.0.
+  Unit: 90 suites / 2 287 passed / 1 existing todo; CI и покрытие: 91 suites /
+  2 350 passed / 1 existing todo, 80,00% строк семи основных entry modules.
+  Companion tests: engine 59 passed / 2 opt-in skips, codemod 133, Excel 10,
+  React 110, Vue 88. Strict source, types, lint, regex и budgets проходят.
+- Реальные Chromium/Firefox/WebKit: 42 cases / 666 assertions; ограниченная
+  нагрузка, удержание больших полей, отмена/очистка и обе framework-конфигурации
+  проходят. В каждом изолированном production consumer audit 0; сетевые
+  проверки не обходились.
 - Исправлены небольшие недоработки документации: Node/npm floors, несуществующие
-  команды CONTRIBUTING, устаревшие build/test/CI инструкции, неверный CDNpath,
+  команды CONTRIBUTING, устаревшие build/test/CI инструкции, неверный CDN path,
   ложный статус «Pages/domain ещё не настроены», недействительная ссылка TypeDoc.
-  Уточнено, что `npm install jtcsv` получает published5.0.0, а новые API6.0 до
-  выпуска нужно проверять из локального tarball. Все21examples и VitePress с
-  deadlinkcheck проходят. TypeDoc генерируется; существующие предупреждения о
-  неэкспортированных именованных типах/overload@param не скрыты и не являются
+  Уточнено, что `npm install jtcsv` получает опубликованную 5.0.0, а новые API 6.0
+  до выпуска нужно проверять из локального tarball. Все 21 examples и VitePress
+  с проверкой ссылок проходят. TypeDoc генерируется: 0 ошибок и 13 существующих
+  предупреждений об именованных типах/overload @param. Они не скрыты и не являются
   доказательством runtime/typecheck ошибки.
-- Docsworkflow теперь зеркалирует раздельно legacy`dev/bench` и revision2
-  `dev/bench-v2`. На момент проверки optional`gh-pages` отсутствует (GitHub404),
+- Docs workflow теперь зеркалирует раздельно legacy `dev/bench` и revision 2
+  `dev/bench-v2`; реальный shell loop проверен на двух отдельных fixtures.
+  На момент проверки optional `gh-pages` отсутствует (GitHub 404),
   поэтому наличие опубликованного интерактивного chart не заявляется.
 - Новый неизменяемый набор: `artifacts/npm-release-6.0.0-20261207`, шесть архивов
-  прежних версий core6/codemod0.3/engine4.4/Excel4/React2/Vue2 с обновлённым README.
-  Точные архивы установлены и проверены с React18 и React19/patchedVue, audit0.
+  прежних версий core 6 / codemod 0.3 / engine 4.4 / Excel 4 / React 2 / Vue 2
+  с обновлённым README. Точные архивы установлены и проверены с React 18 и
+  React 19 / patched Vue, audit 0.
   Предыдущий набор сохранён. SHA256 нового `release-plan.json`:
   `5635aa482a4831a3438da2e102b75be411e34a88f892e1c9cb7512d94eddcbf9`.
-  Buildsource/artifactfingerprints неизменны; plan честно записывает dirtytree
-  с basecommit`e11aad6`, который сам по себе не идентифицирует изменённый README.
-- Все шесть точных версий по-прежнему возвращают registry404; `latest` core5.0.0.
-  `release:registry` ожидаемо блокирует concurrentbootstrap до публикации core6
-  и engine4.4. npm publish/tag/unpublish/version не выполнялись. Ownership/auth/
-  2FA/trustedpublisher остаются внешними условиями фактической публикации.
+  Fingerprints исходников и сборки неизменны; plan честно записывает dirty tree
+  с base commit `e11aad6`, который сам по себе не идентифицирует изменённый README.
+  Финальный README побайтово совпадает с файлом в подготовленном архиве.
+- Все шесть точных версий по-прежнему возвращают registry 404; `latest` core 5.0.0.
+  `release:registry` ожидаемо блокирует одновременную первую публикацию до
+  доступности core 6 и engine 4.4. npm publish/tag/unpublish/version не выполнялись.
+  Ownership/auth/2FA/trusted publisher остаются внешними условиями публикации.
 
-Деплой обновлённых страниц и его commit/run будут зафиксированы после проверки
-штатного Pagesworkflow. Локальные логи: `artifacts/recheck-*.log`; новая QAзапись
+- Сайт обновлён из commit `65d782c`; Pages run `47717803808` успешен.
+  Live HTTPS-проверка семи адресов (главная, GETTING_STARTED, DEPLOY_SITE, README,
+  API index, CSV API, OG PNG) подтвердила 200 и актуальные маркеры содержимого.
+  Старое утверждение о ненастроенном домене отсутствует. Release run `47717803782`,
+  Coverage `47717803844` и Security Scanning `47717803803` также успешны.
+- CI run `47717803952` для `65d782c` успешен во всех jobs: Node 18.17/20/22/24,
+  macOS, реальные браузеры, examples smoke и coverage badge. Финальный отдельный
+  commit меняет только эту запись аудита; исходники, сайт и tarball не меняются.
+
+Локальные логи: `artifacts/recheck-*.log`; новая QA-запись
 `artifacts/npm-release-6.0.0-20261207-checks.json` привязана к planhash и не является
-подписанным provenanceattestation. Новых значимых дефектов для согласования нет.
+подписанным provenance attestation. Live evidence: `artifacts/recheck-live-site.json`.
+Новых значимых дефектов для согласования нет.
 
 **Актуальная Готовность К Публикации (06.12.2026)**
 Публичные версии подготовлены локально: `jtcsv6.0.0`, codemod0.3.0,
