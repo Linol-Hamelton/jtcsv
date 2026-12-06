@@ -223,7 +223,8 @@ async function runBrowser(api, name, origin, options) {
       try {
         test = await within(page.evaluate(name => window.jtcsvBrowserGate.run(name), testName), options.timeoutMs, testName);
         assert(test && test.name === testName && ['passed', 'failed'].includes(test.status)
-          && Number.isSafeInteger(test.assertions) && test.assertions > 0, 'Fixture returned an invalid/empty test result');
+          && Number.isSafeInteger(test.assertions) && test.assertions >= 0
+          && (test.status !== 'passed' || test.assertions > 0), 'Fixture returned an invalid/empty test result');
         if (errors.length > previousErrors) {
           throw new Error(errors.slice(previousErrors).join('\n'));
         }
