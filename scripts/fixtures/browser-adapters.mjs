@@ -14,6 +14,14 @@ async function settled() {
   await nextTick();
 }
 
+async function eventually(condition, message, timeoutMs = 3000) {
+  const started = performance.now();
+  while (!condition()) {
+    if (performance.now() - started > timeoutMs) throw new Error(message);
+    await new Promise(resolve => setTimeout(resolve, 10));
+  }
+}
+
 function deferredSource() {
   let release;
   let returned = 0;
@@ -50,7 +58,8 @@ async function reactFlow() {
   await settled();
   try {
     const report = await api.inspect(new File(['id,name\n001,Alice\n002'], 'input.csv'), { chunkSize: 1 });
-    await settled();
+    await eventually(() => api.status === 'complete' && !api.isInspecting && api.report === report,
+      'React did not render completion');
     assert(report && !report.valid && report.data[0].id === '001', 'React native File report lost preview/diagnostics');
     assert(api.status === 'complete' && !api.isInspecting && api.report === report, 'React did not render completion');
     const old = deferredSource();
@@ -59,8 +68,9 @@ async function reactFlow() {
     const latest = await api.inspect(new File(['id,name\nnew,latest'], 'latest.csv'));
     assert(await stale === null, 'React superseded operation must settle as cancelled');
     old.finish();
-    await settled();
+    await eventually(() => api.report === latest && api.status === 'complete', 'React stale operation overwrote latest report');
     assert(api.report === latest && latest.data[0].id === 'new', 'React stale operation overwrote latest report');
+    await eventually(() => old.returned() === 1 && completed.length === 2, 'React stale callback or producer cleanup leak');
     assert(old.returned() === 1 && completed.length === 2, 'React stale callback or producer cleanup leak');
     const pending = deferredSource();
     const cancelled = api.inspect(pending.source);
@@ -68,10 +78,10 @@ async function reactFlow() {
     api.cancel();
     assert(await cancelled === null, 'React cancellation did not settle');
     pending.finish();
-    await settled();
+    await eventually(() => api.status === 'cancelled' && pending.returned() === 1, 'React cancel state/cleanup failed');
     assert(api.status === 'cancelled' && pending.returned() === 1, 'React cancel state/cleanup failed');
     api.reset();
-    await settled();
+    await eventually(() => api.status === 'idle' && api.report === null && api.error === null, 'React reset failed');
     assert(api.status === 'idle' && api.report === null && api.error === null, 'React reset failed');
     const disposed = deferredSource();
     const unmounted = api.inspect(disposed.source);
@@ -79,7 +89,7 @@ async function reactFlow() {
     flushSync(() => root.unmount());
     assert(await unmounted === null && disposed.returned() === 1, 'React unmount did not cancel its producer');
     disposed.finish();
-    await settled();
+    await eventually(() => completed.length === 2, 'React called completion after unmount');
     assert(completed.length === 2, 'React called completion after unmount');
     return 'react-native-file-latest-wins-cancel-reset-strictmode-unmount';
   } finally {

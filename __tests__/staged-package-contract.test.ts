@@ -32,7 +32,7 @@ describe('installed consumers use exactly the staged publication files', () => {
   const build = { version: 1, source: 'source', artifacts: 'artifacts' };
   const writePlan = () => fs.writeFileSync(path.join(directory, 'release-plan.json'), JSON.stringify(plan));
   beforeEach(() => {
-    directory = fs.mkdtempSync(path.join(os.tmpdir(), 'jtcsv staged consumer '));
+    directory = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'jtcsv staged consumer ')));
     manifests = Object.fromEntries(names.map(name => [name, { name, version: name === 'jtcsv' ? '6.0.0' : '2.0.0', license: 'MIT' }]));
     plan = { schemaVersion: 1, build, packages: names.map(name => {
       const manifest = manifests[name];

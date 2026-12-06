@@ -367,7 +367,7 @@ describe('bounded registry transport (no network)', () => {
 describe('read-only CLI orchestration (isolated fixtures, no network or npm install)', () => {
   let root: string;
   beforeEach(() => {
-    root = fs.mkdtempSync(path.join(os.tmpdir(), 'jtcsv-release-contract-'));
+    root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'jtcsv-release-contract-')));
     fs.mkdirSync(path.join(root, 'bin'));
     fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({ name: 'jtcsv', version: VERSION }));
     fs.writeFileSync(path.join(root, 'bin/jtcsv.ts'), `const VERSION = '${VERSION}';`);

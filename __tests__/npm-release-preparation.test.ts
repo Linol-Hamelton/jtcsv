@@ -110,7 +110,7 @@ describe('atomic local release staging (stubbed npm pack, no registry)', () => {
   let root: string;
   let output: string;
   beforeEach(() => {
-    root = fs.mkdtempSync(path.join(os.tmpdir(), 'jtcsv npm release & (100%) '));
+    root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'jtcsv npm release & (100%) ')));
     fs.mkdirSync(path.join(root, 'dist'));
     fs.mkdirSync(path.join(root, 'artifacts'));
     fs.writeFileSync(path.join(root, 'dist/.jtcsv-build.json'), JSON.stringify({ version: 1, source: 'source', artifacts: 'artifacts' }));
