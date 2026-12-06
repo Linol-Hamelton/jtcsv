@@ -500,9 +500,10 @@ workspaceзапуск наNode18 с реальной packageconfiguration про
 Готовность: исходники и публикационные artifacts подготовлены и проверены;
 публикация ещё требует отдельного разрешения, npmaccess и последовательного
 bootstrapcore/engine. Не запускались npm publish/unpublish/disttag/deprecate,
-changesetversion или GitHubrelease/PRcreation. Обновление `https://jtcsv.online`
-выполняется обычным commit/push в `main` и GitHub Pages workflow; это публикует
-документацию сайта, но не npm-пакеты.
+changesetversion или GitHubrelease/PRcreation. Документация обновлена и
+задеплоена на `https://jtcsv.online` коммитом `398e90d` (Pages run успешен);
+проверены главная, `/api/`, checked-import, reference и OG image. Это публикация
+сайта, но не npm-пакетов: `jtcsv@6.0.0` остаётся404 в registry.
 
 
 **1. Приоритеты**
