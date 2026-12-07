@@ -10,7 +10,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        node: [18.17.0, 20, 22, 24]
+        # 18/20 retain legacy compatibility; 22/24/26 cover supported LTS lines.
+        node: [18.17.0, 20, 22, 24, 26]
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5  # v4
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020  # v4
@@ -28,6 +29,11 @@ jobs:
       - run: npm run test:packages
       - name: Verify all six installed public tarballs
         run: npm run verify:packages
+      - name: Verify the six published npm packages
+        run: node scripts/verify-registry-packages.js
+      - name: Verify published React 19 consumers on Node 26
+        if: matrix.node == 26
+        run: node scripts/verify-registry-packages.js --frameworks=react19-vue35
       - name: Verify React 19 and minimum patched Vue installed consumers
         if: matrix.node == 20
         run: npm run verify:packages -- --audit --frameworks=react19-vue35

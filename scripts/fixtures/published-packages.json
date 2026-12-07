@@ -1,0 +1,26 @@
+{
+  "jtcsv": {
+    "version": "6.0.0",
+    "integrity": "sha512-PCzBubbW+5CLWg+q+JxdDszmCqo5Y8LFx2ugmxEPfG8ISi4HebeHejRiLI4R1e/zUUyt5yaUv/P7A+SAfTholQ=="
+  },
+  "jtcsv-codemod": {
+    "version": "0.3.0",
+    "integrity": "sha512-+/fHvAKN0UlpTXi6fzD+XWjk9Wo7bYF8K4MAaQLwCHmx6RIMt/xlHy+A4E4Kgl/9XbOXPg44XUCBoDheURs/3Q=="
+  },
+  "jtcsv-exceljs": {
+    "version": "4.4.0",
+    "integrity": "sha512-wg74HWQ8ogHSeIvfdDbAiBFDpiEVakr8qGRohBOutJFjfpej7EY+svwncencDACOxsaZbZ2eGaehh40di6tqZg=="
+  },
+  "jtcsv-excel": {
+    "version": "4.0.0",
+    "integrity": "sha512-73Unlje8zxw3PAzutrnq8REEq41UpfKfOsQSMfPwfcPiQgZPVH4vaS2QqLh5BAOrq8lpUEyUWm1ZpaUjBmZECQ=="
+  },
+  "jtcsv-react": {
+    "version": "2.0.0",
+    "integrity": "sha512-qx3nUw/vaqBD6mslZFaSN7vKB4VkhN351/jLsKKSs2ofVl7KporDtMYJATfSuHpXFHMKjgx8rOVXI383rmqqTQ=="
+  },
+  "jtcsv-vue": {
+    "version": "2.0.0",
+    "integrity": "sha512-1C80iOq7fSw4wTlyDN2e3ldYM/h4vi0X/FS217U8fm+y4nMkod+OtQ3a0pXUUnsEzkgEHnktJOyP7P/TwjKSXA=="
+  }
+}
