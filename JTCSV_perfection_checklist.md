@@ -2,9 +2,9 @@
 
 **Версия документа**: 4.1
 **Обновлён**: 7 декабря 2026
-**Опубликованная версия**: 5.0.0 (npm, 4 сентября 2026)
-**Подготовленная версия**: core6.0.0, codemod0.3.0, engine4.4.0,
-Excel4.0.0, React/Vue2.0.0 (локальные tarball, не опубликованы)
+**Опубликованные версии** (npm, 7 декабря 2026): core6.0.0, codemod0.3.0,
+engine4.4.0, Excel4.0.0, React/Vue2.0.0. Exact archives и latest проверены;
+два registry-only consumer profiles проходят с production audit 0.
 
 ## Актуальные Приоритеты
 
@@ -71,7 +71,7 @@ patchрелиза. Никакой package не публикуется без о�
   official source175files с pinned integrity/license, пять reviewed patches,
   ZIP adapter на yazl3.3.1, crypto.randomUUID, patched tmp0.2.7. Шесть реальных
   installed tarball проходят strict production audit0 без overrides/исключений.
-  Новый engine не опубликован; его последующее сопровождение и release ownership
+  Новый engine опубликован как4.4.0; его последующее сопровождение и release ownership
   теперь явная ответственность проекта. Детали совместимости — `RELEASING.md`.
 - Browser export normalization по умолчанию отличается от Node; менять это
   только с явно протестированной совместимостью.

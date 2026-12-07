@@ -95,10 +95,11 @@ Core conversion does not require third-party runtime dependencies. The CLI has
 an optional globbing dependency, which npm installs by default unless omitted.
 Do not call the entire install dependency-free.
 
-As checked on 5 December 2026, published `jtcsv@5.0.0` has a registry signature
-but no `dist.attestations` provenance metadata. Registry signatures and build
-provenance are different claims. Verify the next release before claiming it
-was published with provenance; see `RELEASING.md`.
+On 7 December 2026, core6.0.0 and all five companion releases were checked:
+their downloaded archives match the reviewed local bytes, with two registry
+signatures verified per package and no `dist.attestations` provenance metadata.
+Registry signatures and build provenance are different claims. Verify each
+future release before claiming provenance; see `RELEASING.md`.
 
 ## When NOT to use jtcsv
 
@@ -129,7 +130,7 @@ blurb instead of an honest positioning.
 
 ## Comparison matrix
 
-| Capability                          | jtcsv (prepared 6.0) | papaparse 5.x | csv-parse 6.x | fast-csv 5.x |
+| Capability                          | jtcsv 6.0 | papaparse 5.x | csv-parse 6.x | fast-csv 5.x |
 | ----------------------------------- | ------------ | ------------- | ------------- | ------------ |
 | Tree-shakable subpaths              | ✅ including `/import` | ❌ | ❌ | ❌ |
 | Bundle (`csvToJson` only)           | ~22 KB gz | ~9 KB gz; do not compare its minified size with gzip | ~25 KB gz | ~7 KB gz |

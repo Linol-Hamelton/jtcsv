@@ -7,11 +7,13 @@ requires an explicit operator decision; verification commands do none of these.
 
 ## Current State And Compatibility
 
-The registry latest checked during the December2026 audit is `jtcsv@5.0.0`.
-The current working tree prepares core6.0.0, codemod0.3.0, engine4.4.0,
-Excel4.0.0 and React/Vue2.0.0. Passing local checks does not mean these versions
-are published. Registry latest5.0.0 is a historical published baseline, not the
-version staged in the source anymore.
+All six packages were published on 7 December 2026: core6.0.0, codemod0.3.0,
+engine4.4.0, Excel4.0.0 and React/Vue2.0.0. Each exact version is available from
+the public registry and is its package's `latest` tag. The downloaded archives
+match the reviewed local bytes; two registry signatures per package were verified.
+Registry-only consumer checks passed with React18 and React19/patched Vue,
+including external types, integrations and production audit0. Build provenance
+metadata is absent; registry signatures are not build attestations.
 
 Before choosing release versions, review the actual compatibility changes:
 
@@ -31,8 +33,10 @@ Before choosing release versions, review the actual compatibility changes:
   major must announce a migration before removal.
 
 Do not silently package these compatibility restrictions as an ordinary patch.
-Local manifest versions and changelogs are now prepared; no publication has been
-performed. The supported runtime matrix is Node18.17/20/22/24. Release tooling
+Local manifests identify the published cohort. Preparation notes preserved in
+packaged changelogs describe the pre-publication snapshot; the current release
+status is recorded here and in `audit.md`. The supported runtime matrix is
+Node18.17/20/22/24. Release tooling
 uses Node24/npm11, independently of public runtime support.
 
 ## Public Package Boundaries
@@ -56,7 +60,7 @@ Record consumer-visible changes using the repository's Changesets configuration,
 then review their bump levels and peer/dependency implications. Only run version
 application, commits and publication after the operator has authorized them.
 
-For this prepared release, the six versions/changelogs and internal dependencies
+For the 7 December release, the six versions/changelogs and internal dependencies
 have already been applied explicitly. There are no pending changesets. Do not
 run `changeset version` or add duplicate bump intents merely to silence
 `changeset status` while the worktree is dirty; that would create a different
@@ -196,6 +200,11 @@ not identify uncommitted changes. Preserve the staged tarballs and recorded hash
 The previous reviewed candidate is in `artifacts/npm-release-6.0.0`; its QA record
 is `artifacts/npm-release-6.0.0-checks.json`. The documentation refresh on 7 December
 uses `artifacts/npm-release-6.0.0-20261207` and a matching `-checks.json` record.
+The final published set is `artifacts/npm-release-6.0.0-publish-20261207`;
+its plan SHA256 is `75b80a74163466d17b82860161f16ca2ae53e8b4610a8eafb84019b9a43255b7`.
+`artifacts/npm-publication-20261207.json` records exact archive verification,
+registry signatures and registry-only consumer results. These local records
+are not signed provenance attestations. Never republish the released versions.
 The unversioned paths above are defaults for a new preparation, not aliases for
 these directories. If packaged documentation changes, prepare a new uniquely
 named directory and verify those exact archives; retain the old set and evidence.
@@ -213,15 +222,23 @@ Publish prerequisites must be available in the registry before dependents:
 
 `npm run release:registry` is a read-only barrier before ordinary multi-package
 publication. It requires exact core/engine versions, repository and artifact
-metadata to exist at the public registry. It currently fails intentionally until
-the first prerequisites are actually published. Local installation of all six
+metadata to exist at the public registry. It now passes for the published core6
+and engine4.4 prerequisites. Local installation of all six
 tarballs cannot satisfy this network requirement. First-release publication is
 sequential and separately authorized; do not rely on Changesets `Promise.all`.
 
 Staging does not prove registry version/name availability, package ownership,
 authentication, 2FA, trusted-publisher permissions or provenance. Local npm
-`whoami` returned ENEEDAUTH during preparation; no login or token changes were
-performed. That result is not a trusted-publisher permission test.
+`whoami` initially returned ENEEDAUTH during preparation. The operator then
+authenticated as `fomenkoruslan` and completed the release with npm's browser
+confirmations. This does not establish trusted-publisher/OIDC configuration.
+
+A successful publish can return HTTP202 before metadata, the tarball and `latest`
+are publicly available. The 7 December release observed all three stages. Do not
+resubmit a version simply because an immediate GET returns404. Record accepted
+uploads, wait with a bounded deadline, then verify archive identity and tags before
+publishing dependents. A wait timeout is an unconfirmed outcome, not permission
+to republish. Integrity/signature failures remain fatal.
 
 ## Publication And CI
 
@@ -244,7 +261,7 @@ Token authentication and provenance are
 different mechanisms: do not infer missing/present provenance solely from the
 authentication fallback. Never display tokens or add them to source/commands.
 
-Registry latest5.0.0 had no `dist.attestations` when checked in December2026;
+The six 7 December releases have no `dist.attestations` metadata;
 registry signatures are a separate claim. A configured workflow does not prove
 the next release received an attestation. Verify actual metadata and attestation
 cryptography after publication before using provenance claims.
@@ -271,8 +288,8 @@ is not cryptographic attestation verification**. Registry ECDSA verification doe
 not replace an independent Sigstore/SLSA verification for the intended build and
 repository. Treat the two results separately in release records.
 
-The modified local tree intentionally differs from already published5.0.0, so
-post-publish comparison of these two must fail. Do not weaken the verifier, bump
+The 6.0.0 tree differs from historical published5.0.0, so comparing those two
+must fail. The matching 6.0.0 source and published archive pass. Do not weaken the verifier, bump
 metadata in memory or declare a release successful because shapes happen to match.
 Run consumer smoke/audit as well; exact archive identity alone does not establish
 correct functionality. Verify every published companion by its intended release

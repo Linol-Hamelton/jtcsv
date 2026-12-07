@@ -68,7 +68,7 @@ explicitly so callers can see what's deliberately out of scope.
 
 | # | Threat | Mitigation | Verified by |
 |---|--------|------------|-------------|
-| S1 | Tampered package published under our name | Expected package/repository identity, exact tarball integrity and npm registry signatures are checked post-publish. Build provenance requires actual Sigstore/SLSA verification and was not confirmed for published5.0.0. | `scripts/verify-release.js`; CI/manual release checks |
+| S1 | Tampered package published under our name | Expected package/repository identity, exact tarball integrity and npm registry signatures are checked post-publish. All six 7 December 2026 releases matched reviewed archive bytes and verified registry signatures; build provenance metadata is absent. | `scripts/verify-release.js`; CI/manual release checks |
 | S2 | Counterfeit lookalike package (e.g. `jtcs`, `jtcsv-pro`) | Out of npm's control; documented in `SECURITY.md` so users know to verify the publisher | n/a — process-only |
 
 ### T — Tampering

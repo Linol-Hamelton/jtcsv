@@ -4,15 +4,17 @@
 
 | Version | Status |
 | ------- | ------ |
-| 6.0.0   | Prepared local release candidate; not yet published |
-| 5.x     | Current published core line; use the latest reviewed compatible release |
+| 6.0.0   | Current published core release, verified on 7 December 2026 |
+| 5.x     | Previous core line; does not receive the 6.0 fixes automatically; review migration notes |
 | 4.x and earlier | Not covered by the current validation matrix; no maintained backport promise |
 
 Security fixes should preserve compatibility where feasible, but a change that
 narrows supported peers or removes unsafe behavior may require a migration and
-appropriate version decision. Current local source contains unreleased fixes
-and prepared6.0.0 versions: tests of this tree do not certify the
-already published5.0.0 artifact. See `CHANGELOG.md` and `RELEASING.md`.
+appropriate version decision. Core6.0.0 and the five companion releases were
+verified against their exact published archives and installed from the public
+registry. Their production consumer audits found0 vulnerabilities at that time.
+These checks do not certify historical5.0.0 or prove the absence of unknown
+vulnerabilities. See `CHANGELOG.md` and `RELEASING.md`.
 
 ## Reporting a vulnerability
 

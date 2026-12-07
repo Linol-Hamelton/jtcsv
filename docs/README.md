@@ -1,8 +1,8 @@
 # JTCSV Documentation
 
 Welcome to the JTCSV docs hub. These pages describe core **6.0.0**, published
-on 7 December 2026. Check each companion package's npm version and changelog
-before upgrading the adapters.
+on 7 December 2026 alongside codemod0.3.0, engine4.4.0, Excel4.0.0 and
+React/Vue2.0.0. Check each package's changelog before upgrading the adapters.
 
 ## Getting started
 - `../README.md` - project overview and quick start.
