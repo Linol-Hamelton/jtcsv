@@ -17,18 +17,16 @@
 
 Documentation: **https://jtcsv.online** · npm: **https://www.npmjs.com/package/jtcsv**
 
-This source is prepared for **6.0.0**, not yet published. Read the
-
+This documentation covers **6.0.0**. Read the
 [6.0 upgrade notes](CHANGELOG.md#600) before upgrading from 5.x. Registry badges
-show published versions; they do not prove this local candidate is available.
+show the currently published versions.
 
 ```bash
 npm install jtcsv
 ```
 
-This installs the published release. To try the prepared 6.0 APIs before npm
-publication, install the reviewed `jtcsv-6.0.0.tgz` from the staged release directory
-in an isolated project. See [RELEASING.md](RELEASING.md) for exact artifacts and checks.
+This installs the current `latest` release. Use `npm install jtcsv@6.0.0` to
+select this exact version. See [RELEASING.md](RELEASING.md) for release artifacts and checks.
 
 ```js
 import { csvToJson, jsonToCsv } from 'jtcsv';
@@ -80,7 +78,7 @@ entry point, so bundlers ship just the code you use.
 | `jtcsv/plugins`       | plugin manager                        | — (Node-only)        |
 | `jtcsv/schema`        | schema validator                      | — (Node-only)        |
 
-Approximate local candidate measurements; run `npm run size` for exact current
+Approximate local build measurements; run `npm run size` for exact current
 artifacts. These are standalone gzip import costs, not consumer-specific
 tree-shaken bundles. Node `/csv` is not a browser-safe entry.
 
@@ -97,8 +95,8 @@ The local Excel adapter now uses the separately maintained `jtcsv-exceljs`
 security backport. It retains Node18 workbook/CSV/streaming classes while
 removing the legacy Archiver/UUID dependency chain. Use
 `require('jtcsv-excel').ExcelJS` for the raw engine; an independent official
-`exceljs` import is not the same module. This Node-only engine and its first
-release are not yet published. See [release assurance](./RELEASING.md) and
+`exceljs` import is not the same module. This engine supports Node only.
+See [release assurance](./RELEASING.md) and
 the adapter README for compatibility and source-provenance details.
 
 ### Parse a file (Node)
@@ -302,10 +300,10 @@ Published and installable today:
 The names are unscoped on purpose: the `@jtcsv` npm scope belongs to an
 unrelated account, so the whole sibling ecosystem ships as `jtcsv-*`.
 
-Current local adapter development adds the headless `useCsvImport` workflow to
+The adapters provide the headless `useCsvImport` workflow for
 both React and Vue: checked preview/diagnostics, progress, cancel/reset, latest
-operation wins and unmount cleanup. The prepared React/Vue2.0.0 releases require
-core6.0.0 and are not yet published. See the [React recipe](packages/jtcsv-react/README.md#checked-csv-import)
+operation wins and unmount cleanup. React/Vue 2.0.0 require
+core 6.0.0. See the [React recipe](packages/jtcsv-react/README.md#checked-csv-import)
 and [Vue recipe](packages/jtcsv-vue/README.md#usecsvimportoptions).
 The Vue adapter now requires Vue3.5.42 or newer in the 3.x line for its patched
 server renderer; older Vue3.3/3.4 are not a security-supported configuration.
@@ -372,9 +370,8 @@ if any deserves a published wrapper.
 
 ## Status
 
-The current published npm release is 5.0.0 (4 September 2026). This source and
-the documentation site describe the prepared **6.0.0** candidate, which has not
-been published. Development prioritizes checked imports, lossless conversion and
+This source and the documentation site describe **6.0.0**. Check the npm registry
+for available versions and dist-tags. Development prioritizes checked imports, lossless conversion and
 reliable package delivery. The evidence and roadmap are tracked in
 [`JTCSV_perfection_checklist.md`](JTCSV_perfection_checklist.md); release
 readiness and remaining external conditions are in

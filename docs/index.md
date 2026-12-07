@@ -47,9 +47,8 @@ features:
       are release gates. They are not proof of the absence of unknown defects.
 ---
 
-::: warning Publication status
-These pages describe the prepared **6.0.0** release candidate. The currently
-published npm core was **5.0.0** when this documentation was built. Check the
+::: warning Upgrading to 6.0
+Core **6.0.0** was published on 7 December 2026. Check the
 [npm package](https://www.npmjs.com/package/jtcsv) and
 [changelog](https://github.com/Linol-Hamelton/jtcsv/blob/main/CHANGELOG.md)
 before upgrading. The 6.0 major includes migration-relevant option and type changes.

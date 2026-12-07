@@ -1,6 +1,6 @@
 # jtcsv-vue
 
-Prepared version: 2.0.0 (not yet published), requiring `jtcsv ^6.0.0`.
+Version 2.0.0 requires `jtcsv ^6.0.0`.
 
 Vue 3 plugin, composables, and `v-csv-upload` directive for
 [jtcsv](https://www.npmjs.com/package/jtcsv) — a CSV/JSON

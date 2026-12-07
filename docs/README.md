@@ -1,8 +1,8 @@
 # JTCSV Documentation
 
-Welcome to the JTCSV docs hub. These pages describe the prepared **6.0.0**
-release candidate; the published core was 5.0.0 when they were built. Check npm
-and the changelog before upgrading.
+Welcome to the JTCSV docs hub. These pages describe core **6.0.0**, published
+on 7 December 2026. Check each companion package's npm version and changelog
+before upgrading the adapters.
 
 ## Getting started
 - `../README.md` - project overview and quick start.

@@ -1,8 +1,8 @@
 # JTCSV ExcelJS Security Backport
 
 `jtcsv-exceljs@4.4.0` is a separately maintained MIT Node security backport of
-official ExcelJS 4.4.0, not an upstream ExcelJS release. It is prepared locally
-for its first npm publication; name availability does not prove registry access.
+official ExcelJS 4.4.0. The package is maintained by the JTCSV project;
+its upstream origin, license and explicit patches are included in the distribution.
 
 ```js
 const ExcelJS = require('jtcsv-exceljs');

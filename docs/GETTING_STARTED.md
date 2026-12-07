@@ -1,7 +1,6 @@
 # Getting Started (5 minutes)
 
-These examples target the prepared **6.0.0** release. The published core was
-5.0.0 when this page was built; check npm and the
+These examples target **6.0.0**, published on 7 December 2026. Read the
 [6.0 changelog](https://github.com/Linol-Hamelton/jtcsv/blob/main/CHANGELOG.md)
 before upgrading. Node 18.17 or newer is required.
 
@@ -11,12 +10,10 @@ before upgrading. Node 18.17 or newer is required.
 npm install jtcsv
 ```
 
-This installs the published version. Before 6.0.0 is published, test the new
-inspection APIs using the reviewed core tarball, for example from an isolated
-consumer: `npm install /absolute/path/to/jtcsv-6.0.0.tgz`. Its location and checked
-release plan are recorded in the repository's
+This installs the current `latest` release. Use `npm install jtcsv@6.0.0` to
+select the exact version used by these examples. Release artifacts and checks
+are recorded in the repository's
 [release procedure](https://github.com/Linol-Hamelton/jtcsv/blob/main/RELEASING.md).
-Do not expect an unpublished version to resolve from npm or a CDN.
 
 Core conversion has no mandatory third-party runtime dependencies. The CLI's
 optional globbing dependency installs by default unless you omit optional deps.
