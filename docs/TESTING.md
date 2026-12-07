@@ -9,6 +9,9 @@ npm-архивы, настоящие браузеры и нагрузка. Unit-
 Для полного набора используйте Node 24/npm 11. Минимальный runtime библиотеки —
 Node 18.17.0; CI отдельно проверяет поддерживаемые Node-версии и macOS.
 
+Основная матрица CI: Node 22, 24 и 26. Node 18.17 и 20 сохранены как проверки
+обратной совместимости; минимальная версия `engines.node` не изменена.
+
 ```bash
 npm ci
 node node_modules/playwright/cli.js install chromium firefox webkit
@@ -33,6 +36,8 @@ Linux также требует системных зависимостей бр
 | `npm run audit:regex` | Закреплённый AST inventory и safety-контракты regex |
 | `npm run verify:browser` / `npm run verify:esm` | Собранные browser/ESM entrypoints |
 | `npm run verify:packages -- --audit` | Шесть tarball вне monorepo, CJS/ESM/types/CLI/workers/integrations и production audit |
+| `node scripts/verify-registry-packages.js` | Шесть опубликованных пакетов из публичного npm: закреплённые версии/integrity, подписи registry, lockfile без links/file dependencies, runtime/types и production audit |
+| `node scripts/verify-registry-packages.js --frameworks=react19-vue35` | Та же проверка опубликованных пакетов с React 19 и минимальным patched Vue |
 | `npm run verify:p1` | Fingerprints, bounded load/cancel, Chromium/Firefox/WebKit и alternate framework consumer audit |
 | `npm run examples:smoke` | 21 исполняемый пример, включая четыре embeds документации |
 | `npm run size` | Действующие gzip budgets без их автоматического увеличения |

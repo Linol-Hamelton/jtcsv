@@ -36,7 +36,8 @@ Do not silently package these compatibility restrictions as an ordinary patch.
 Local manifests identify the published cohort. Preparation notes preserved in
 packaged changelogs describe the pre-publication snapshot; the current release
 status is recorded here and in `audit.md`. The supported runtime matrix is
-Node18.17/20/22/24. Release tooling
+Node22/24/26, with Node18.17/20 retained as legacy compatibility checks. The
+minimum `engines.node` remains >=18.17.0. Release tooling
 uses Node24/npm11, independently of public runtime support.
 
 ## Public Package Boundaries
@@ -125,6 +126,21 @@ Packaging respects npm9's prepare/ignore-scripts behavior and does not install
 Git hooks or change Git configuration. A stale build requires an explicit rebuild.
 
 ### Installed Tarball Gate
+
+CI also runs `node scripts/verify-registry-packages.js` on every Node matrix
+entry, plus `--frameworks=react19-vue35` on Node26. This gate installs actual
+published packages from the public registry outside the workspace and checks
+registry signatures, pinned integrity, entrypoints, CJS/ESM/CLI/workers,
+integrations, strict external types and production audit. Registry failures
+fail the gate. It complements local tarball checks.
+
+The published cohort is pinned in `scripts/fixtures/published-packages.json`;
+update it only after verifying a future publication. An unpublished workspace
+version bump does not change the pinned cohort automatically. Documentation/CI
+changes do not require another npm release. In particular, the README's Node26
+claim is newer than the immutable 6.0.0 tarball: exact local-vs-published archive
+comparison must use the matching release checkout (`169b335` for this cohort),
+while the registry consumer gate verifies the pinned published packages directly.
 
 `npm run verify:packages -- --audit` packs all six public packages with lifecycle
 scripts disabled and installs their tarballs together outside the monorepo. It

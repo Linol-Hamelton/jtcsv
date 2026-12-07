@@ -16,6 +16,11 @@ registry. Their production consumer audits found0 vulnerabilities at that time.
 These checks do not certify historical5.0.0 or prove the absence of unknown
 vulnerabilities. See `CHANGELOG.md` and `RELEASING.md`.
 
+Runtime compatibility is tested on Node22/24/26, with Node18.17/20 retained as
+legacy compatibility checks. This does not extend Node.js upstream security
+support for EOL runtimes. The package's minimum remains >=18.17.0; deployments
+should use a currently supported LTS line.
+
 ## Reporting a vulnerability
 
 **Do not** open a public GitHub issue or pull request for security bugs.

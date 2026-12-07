@@ -4,6 +4,43 @@
 
 Ниже приведён рекомендуемый порядок работ. Это план следующих итераций, а не утверждение, что перечисленные возможности уже реализованы.
 
+**Node 26: Подтверждённая Совместимость (07.12.2026, Москва)**
+
+CI расширен до `[18.17.0, 20, 22, 24, 26]`; старые 18/20 сохранены как проверки
+обратной совместимости. На Node 22/24/26 успешны полные jobs матрицы в CI run
+`47728703255` для commit `9cf655b`. В частности, Node 26.13.1 на Linux прошёл
+сборку, исходники/types, companion tests, установку локальных tarball, основной
+набор и coverage (92 suites / 2 366 passed / 1 existing todo), lint, browser/ESM
+bundles и bounded import/load/abort. Пороги качества и размеров не ослаблялись.
+
+Отдельно на настоящем Node 26.14.0 Windows прошли 91 suites / 2 350 tests / 1 todo
+до добавления новых gate-тестов, затем все 18 новых контрактов проверки registry.
+Companion: engine 59 passed / 2 opt-in skips, codemod 133, Excel 10, React 110,
+Vue 88. Portable runtime проверен по официальному SHA256:
+`14c768f33959dd5678c37be4d8c31784f6821dedd3b7fe49831858d6d1345623`.
+Системная установка Node и глобальный PATH пользователя не менялись.
+
+Новый `scripts/verify-registry-packages.js` устанавливает все шесть опубликованных
+пакетов вне monorepo. Он закрепляет actual published versions/integrities из
+`scripts/fixtures/published-packages.json`, проверяет metadata/owner/repository,
+подписи registry, lockfile без links/file dependencies, exports/worker assets,
+CJS/ESM/CLI/workers/Excel/codemod/React/Vue, strict external NodeNext types и
+production audit. Gate выполняется на каждой ветке матрицы; Node 26 дополнительно
+проверяет React 19 / minimum patched Vue. На Node 26 Windows оба профиля проходят
+с audit 0; соответствующие Linux jobs также успешны. Версии fixture закреплены
+независимо от будущих ещё не опубликованных workspace bumps.
+
+После этих проверок в README и документацию сайта добавлено «Проверено на Node
+22, 24 и 26». Минимум `engines.node >=18.17.0`, все package versions, lockfile,
+runtime-код и опубликованные архивы остались прежними. Изменены только CI,
+проверочные инструменты/fixtures/тесты и документация; новая npm-публикация
+не требуется и не выполнялась. Точный immutable release по-прежнему описан ниже;
+обновлённый README в Git не подменяет bytes уже опубликованного tarball.
+
+Локальные доказательства: `artifacts/node26-ci.log`,
+`artifacts/node26-companions.log`, `artifacts/node26-registry-default.log`,
+`artifacts/node26-registry-alternate.log`, `artifacts/node26-import-load.log`.
+
 **Финальный Результат Публикации (07.12.2026, Москва)**
 
 Публикация всех шести пакетов завершена и независимо перепроверена. Этот раздел

@@ -4,6 +4,9 @@ Welcome to the JTCSV docs hub. These pages describe core **6.0.0**, published
 on 7 December 2026 alongside codemod0.3.0, engine4.4.0, Excel4.0.0 and
 React/Vue2.0.0. Check each package's changelog before upgrading the adapters.
 
+Tested on Node 22, 24 and 26. The minimum remains Node 18.17.0; CI also retains
+Node 18.17 and 20 compatibility checks.
+
 ## Getting started
 - `../README.md` - project overview and quick start.
 - `GETTING_STARTED.md` - 5-minute checked-import and conversion guide.

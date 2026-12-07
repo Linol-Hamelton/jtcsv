@@ -4,6 +4,9 @@ These examples target **6.0.0**, published on 7 December 2026. Read the
 [6.0 changelog](https://github.com/Linol-Hamelton/jtcsv/blob/main/CHANGELOG.md)
 before upgrading. Node 18.17 or newer is required.
 
+Tested on Node 22, 24 and 26, with Node 18.17 and 20 retained as legacy CI
+compatibility checks. The minimum Node version has not changed.
+
 ## Step 1: Install
 
 ```bash

@@ -56,6 +56,10 @@ before upgrading. The 6.0 major includes migration-relevant option and type chan
 
 ## Start with the data contract
 
+**Проверено на Node 22, 24 и 26** (tested on Node.js 22, 24 and 26).
+The minimum remains Node 18.17.0. Node 18.17 and 20 stay in CI as legacy
+compatibility checks; the current LTS checks cover 22, 24 and 26.
+
 ```js
 import { inspectCsv } from 'jtcsv/import';
 

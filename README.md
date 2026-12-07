@@ -15,6 +15,9 @@
 
 **JSON ↔ CSV in Node and the browser, checked import diagnostics and incremental inspection. No mandatory third-party runtime dependencies in core.**
 
+**Проверено на Node 22, 24 и 26** (tested on Node.js 22, 24 and 26).
+The minimum remains Node 18.17.0; CI also retains Node 18.17 and 20 compatibility checks.
+
 Documentation: **https://jtcsv.online** · npm: **https://www.npmjs.com/package/jtcsv**
 
 This documentation covers **6.0.0**. Read the
@@ -389,6 +392,7 @@ npm run benchmark:vs:quick     # head-to-head bench (10 K only)
 npm run size                   # bundle-size gate
 npm run tsc:check              # typecheck (non-strict)
 npm run tsc:check-strict:count # strict ratchet (regression gate)
+node scripts/verify-registry-packages.js # exact published packages, signatures, consumers and audit
 ```
 
 Release versions are prepared locally; publishing is a separate authorized step.
